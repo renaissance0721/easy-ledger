@@ -1,0 +1,74 @@
+openapi: 3.1.0
+info:
+  title: Easy Ledger local data types
+  version: 0.1.0
+  description: 第一阶段复用的数据类型。仅有 Dart 本地调用，尚无 HTTP 路由。实际操作见 API.md。
+paths: {}
+components:
+  schemas:
+    Money:
+      type: object
+      required: [amount, currency]
+      properties:
+        amount:
+          type: string
+          pattern: '^-?[0-9]+(\.[0-9]{1,2})?$'
+        currency:
+          const: CNY
+    AccountChange:
+      type: object
+      required: [accountId, delta]
+      properties:
+        accountId: {type: string}
+        delta: {$ref: '#/components/schemas/Money'}
+    Impact:
+      type: object
+      required: [incomeDelta, expenseDelta]
+      properties:
+        incomeDelta: {$ref: '#/components/schemas/Money'}
+        expenseDelta: {$ref: '#/components/schemas/Money'}
+    ReportImpact:
+      type: object
+      required: [cash, consumption]
+      properties:
+        cash: {$ref: '#/components/schemas/Impact'}
+        consumption: {$ref: '#/components/schemas/Impact'}
+    Preview:
+      type: object
+      required: [previewId, draft, canCommit, reportImpact, accountChanges]
+      properties:
+        previewId: {type: string}
+        draft: {type: object}
+        canCommit: {type: boolean}
+        reportImpact: {$ref: '#/components/schemas/ReportImpact'}
+        accountChanges:
+          type: array
+          items: {$ref: '#/components/schemas/AccountChange'}
+    Commit:
+      type: object
+      required: [operationId, previewId]
+      properties:
+        operationId: {type: string}
+        previewId: {type: string}
+        expectedVersion: {type: integer}
+    Receipt:
+      type: object
+      required: [id, version, status, draft, syncState, businessDate, undoOperationId]
+      properties:
+        id: {type: string}
+        version: {type: integer}
+        draft: {type: object}
+        status: {enum: [posted, deleted]}
+        syncState: {const: local_only}
+        businessDate: {type: string, format: date}
+        undoOperationId: {type: string}
+        reportImpact: {$ref: '#/components/schemas/ReportImpact'}
+    LedgerError:
+      type: object
+      required: [code, message, details, fieldErrors, retryable]
+      properties:
+        code: {type: string}
+        message: {type: string}
+        details: {type: object}
+        fieldErrors: {type: object}
+        retryable: {type: boolean}

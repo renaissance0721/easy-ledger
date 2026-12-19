@@ -1,0 +1,87 @@
+{
+  "day": {
+    "currency": "CNY",
+    "expense": "0.00",
+    "income": "0.00",
+    "net": "0.00",
+    "transactionCount": 0,
+    "recordedDays": 0,
+    "view": "cash",
+    "startDate": "2026-12-19",
+    "endDateExclusive": "2026-12-20",
+    "asOfDate": "2026-12-19",
+    "elapsedDays": 1,
+    "dailyAvgExpense": "0.00",
+    "dailyAvgIncome": "0.00",
+    "unconvertedCount": 0
+  },
+  "week": {
+    "currency": "CNY",
+    "expense": "0.00",
+    "income": "0.00",
+    "net": "0.00",
+    "transactionCount": 0,
+    "recordedDays": 0,
+    "view": "cash",
+    "startDate": "2026-12-14",
+    "endDateExclusive": "2026-12-21",
+    "asOfDate": "2026-12-19",
+    "elapsedDays": 6,
+    "dailyAvgExpense": "0.00",
+    "dailyAvgIncome": "0.00",
+    "unconvertedCount": 0
+  },
+  "month": {
+    "currency": "CNY",
+    "expense": "0.00",
+    "income": "0.00",
+    "net": "0.00",
+    "transactionCount": 0,
+    "recordedDays": 0,
+    "view": "cash",
+    "startDate": "2026-12-01",
+    "endDateExclusive": "2027-01-01",
+    "asOfDate": "2026-12-19",
+    "elapsedDays": 19,
+    "dailyAvgExpense": "0.00",
+    "dailyAvgIncome": "0.00",
+    "unconvertedCount": 0
+  },
+  "year": {
+    "currency": "CNY",
+    "expense": "0.00",
+    "income": "0.00",
+    "net": "0.00",
+    "transactionCount": 0,
+    "recordedDays": 0,
+    "view": "cash",
+    "startDate": "2026-01-01",
+    "endDateExclusive": "2027-01-01",
+    "asOfDate": "2026-12-19",
+    "elapsedDays": 353,
+    "dailyAvgExpense": "0.00",
+    "dailyAvgIncome": "0.00",
+    "unconvertedCount": 0
+  },
+  "allTime": {
+    "currency": "CNY",
+    "expense": "0.00",
+    "income": "0.00",
+    "net": "0.00",
+    "transactionCount": 0,
+    "recordedDays": 0
+  },
+  "recent": [],
+  "wallets": {
+    "items": [],
+    "available": {
+      "amount": "0.00",
+      "currency": "CNY"
+    },
+    "prepaid": {
+      "amount": "0.00",
+      "currency": "CNY"
+    }
+  },
+  "upcoming": []
+}

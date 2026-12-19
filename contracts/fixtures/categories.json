@@ -1,0 +1,142 @@
+{
+  "items": [
+    {
+      "id": "cat_food",
+      "name": "餐饮",
+      "kind": "expense",
+      "parentId": null,
+      "archived": false,
+      "version": 1
+    },
+    {
+      "id": "cat_travel",
+      "name": "交通",
+      "kind": "expense",
+      "parentId": null,
+      "archived": false,
+      "version": 1
+    },
+    {
+      "id": "cat_service",
+      "name": "数字服务",
+      "kind": "expense",
+      "parentId": null,
+      "archived": false,
+      "version": 1
+    },
+    {
+      "id": "cat_topup",
+      "name": "商家充值",
+      "kind": "expense",
+      "parentId": null,
+      "archived": false,
+      "version": 1
+    },
+    {
+      "id": "cat_fee",
+      "name": "手续费",
+      "kind": "expense",
+      "parentId": null,
+      "archived": false,
+      "version": 1
+    },
+    {
+      "id": "cat_other",
+      "name": "其他支出",
+      "kind": "expense",
+      "parentId": null,
+      "archived": false,
+      "version": 1
+    },
+    {
+      "id": "cat_salary",
+      "name": "工资",
+      "kind": "income",
+      "parentId": null,
+      "archived": false,
+      "version": 1
+    },
+    {
+      "id": "cat_income",
+      "name": "其他收入",
+      "kind": "income",
+      "parentId": null,
+      "archived": false,
+      "version": 1
+    }
+  ],
+  "tree": [
+    {
+      "id": "cat_food",
+      "name": "餐饮",
+      "kind": "expense",
+      "parentId": null,
+      "archived": false,
+      "version": 1,
+      "children": []
+    },
+    {
+      "id": "cat_travel",
+      "name": "交通",
+      "kind": "expense",
+      "parentId": null,
+      "archived": false,
+      "version": 1,
+      "children": []
+    },
+    {
+      "id": "cat_service",
+      "name": "数字服务",
+      "kind": "expense",
+      "parentId": null,
+      "archived": false,
+      "version": 1,
+      "children": []
+    },
+    {
+      "id": "cat_topup",
+      "name": "商家充值",
+      "kind": "expense",
+      "parentId": null,
+      "archived": false,
+      "version": 1,
+      "children": []
+    },
+    {
+      "id": "cat_fee",
+      "name": "手续费",
+      "kind": "expense",
+      "parentId": null,
+      "archived": false,
+      "version": 1,
+      "children": []
+    },
+    {
+      "id": "cat_other",
+      "name": "其他支出",
+      "kind": "expense",
+      "parentId": null,
+      "archived": false,
+      "version": 1,
+      "children": []
+    },
+    {
+      "id": "cat_salary",
+      "name": "工资",
+      "kind": "income",
+      "parentId": null,
+      "archived": false,
+      "version": 1,
+      "children": []
+    },
+    {
+      "id": "cat_income",
+      "name": "其他收入",
+      "kind": "income",
+      "parentId": null,
+      "archived": false,
+      "version": 1,
+      "children": []
+    }
+  ]
+}

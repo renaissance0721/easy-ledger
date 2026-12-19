@@ -1,0 +1,366 @@
+{
+  "day": {
+    "currency": "CNY",
+    "expense": "20.00",
+    "income": "0.00",
+    "net": "-20.00",
+    "transactionCount": 3,
+    "recordedDays": 1,
+    "view": "cash",
+    "startDate": "2026-12-19",
+    "endDateExclusive": "2026-12-20",
+    "asOfDate": "2026-12-19",
+    "elapsedDays": 1,
+    "dailyAvgExpense": "20.00",
+    "dailyAvgIncome": "0.00",
+    "unconvertedCount": 0
+  },
+  "week": {
+    "currency": "CNY",
+    "expense": "20.00",
+    "income": "0.00",
+    "net": "-20.00",
+    "transactionCount": 3,
+    "recordedDays": 1,
+    "view": "cash",
+    "startDate": "2026-12-14",
+    "endDateExclusive": "2026-12-21",
+    "asOfDate": "2026-12-19",
+    "elapsedDays": 6,
+    "dailyAvgExpense": "3.33",
+    "dailyAvgIncome": "0.00",
+    "unconvertedCount": 0
+  },
+  "month": {
+    "currency": "CNY",
+    "expense": "20.00",
+    "income": "0.00",
+    "net": "-20.00",
+    "transactionCount": 3,
+    "recordedDays": 1,
+    "view": "cash",
+    "startDate": "2026-12-01",
+    "endDateExclusive": "2027-01-01",
+    "asOfDate": "2026-12-19",
+    "elapsedDays": 19,
+    "dailyAvgExpense": "1.05",
+    "dailyAvgIncome": "0.00",
+    "unconvertedCount": 0
+  },
+  "year": {
+    "currency": "CNY",
+    "expense": "20.00",
+    "income": "0.00",
+    "net": "-20.00",
+    "transactionCount": 3,
+    "recordedDays": 1,
+    "view": "cash",
+    "startDate": "2026-01-01",
+    "endDateExclusive": "2027-01-01",
+    "asOfDate": "2026-12-19",
+    "elapsedDays": 353,
+    "dailyAvgExpense": "0.06",
+    "dailyAvgIncome": "0.00",
+    "unconvertedCount": 0
+  },
+  "allTime": {
+    "currency": "CNY",
+    "expense": "20.00",
+    "income": "0.00",
+    "net": "-20.00",
+    "transactionCount": 3,
+    "recordedDays": 1
+  },
+  "recent": [
+    {
+      "id": "tx_refund",
+      "version": 1,
+      "type": "refund",
+      "draft": {
+        "type": "refund",
+        "occurredAt": "2026-12-19T11:00:00+08:00",
+        "principal": {
+          "currency": "CNY",
+          "amount": "3.00"
+        },
+        "originalId": "tx_purchase",
+        "ledgerId": "ledger_daily",
+        "toAccountId": "acct_shop",
+        "received": {
+          "amount": "3.00",
+          "currency": "CNY"
+        },
+        "categoryId": "cat_service"
+      },
+      "status": "posted",
+      "syncState": "local_only",
+      "businessDate": "2026-12-19",
+      "modifiedAt": "2026-12-19T04:00:00.000Z",
+      "principal": {
+        "amount": "3.00",
+        "currency": "CNY"
+      },
+      "feeAmount": {
+        "amount": "0.00",
+        "currency": "CNY"
+      },
+      "accountChanges": [
+        {
+          "accountId": "acct_shop",
+          "delta": {
+            "amount": "3.00",
+            "currency": "CNY"
+          }
+        }
+      ],
+      "affectedAccountIds": [
+        "acct_shop"
+      ],
+      "affectedLedgerIds": [
+        "ledger_daily"
+      ],
+      "reportImpact": {
+        "cash": {
+          "expenseDelta": {
+            "amount": "0.00",
+            "currency": "CNY"
+          },
+          "incomeDelta": {
+            "amount": "0.00",
+            "currency": "CNY"
+          }
+        },
+        "consumption": {
+          "expenseDelta": {
+            "amount": "-3.00",
+            "currency": "CNY"
+          },
+          "incomeDelta": {
+            "amount": "0.00",
+            "currency": "CNY"
+          }
+        }
+      },
+      "allowedActions": [
+        "delete"
+      ],
+      "matchedExpense": "0.00",
+      "matchedIncome": "0.00"
+    },
+    {
+      "id": "tx_purchase",
+      "version": 1,
+      "type": "prepaid_purchase",
+      "draft": {
+        "type": "prepaid_purchase",
+        "occurredAt": "2026-12-19T10:00:00+08:00",
+        "fromAccountId": "acct_shop",
+        "categoryId": "cat_service",
+        "title": "数字服务",
+        "paid": {
+          "currency": "CNY",
+          "amount": "8.00"
+        },
+        "ledgerId": "ledger_daily"
+      },
+      "status": "posted",
+      "syncState": "local_only",
+      "businessDate": "2026-12-19",
+      "modifiedAt": "2026-12-19T04:00:00.000Z",
+      "principal": {
+        "amount": "8.00",
+        "currency": "CNY"
+      },
+      "feeAmount": {
+        "amount": "0.00",
+        "currency": "CNY"
+      },
+      "accountChanges": [
+        {
+          "accountId": "acct_shop",
+          "delta": {
+            "amount": "-8.00",
+            "currency": "CNY"
+          }
+        }
+      ],
+      "affectedAccountIds": [
+        "acct_shop"
+      ],
+      "affectedLedgerIds": [
+        "ledger_daily"
+      ],
+      "reportImpact": {
+        "cash": {
+          "expenseDelta": {
+            "amount": "0.00",
+            "currency": "CNY"
+          },
+          "incomeDelta": {
+            "amount": "0.00",
+            "currency": "CNY"
+          }
+        },
+        "consumption": {
+          "expenseDelta": {
+            "amount": "8.00",
+            "currency": "CNY"
+          },
+          "incomeDelta": {
+            "amount": "0.00",
+            "currency": "CNY"
+          }
+        }
+      },
+      "allowedActions": [
+        "refund"
+      ],
+      "matchedExpense": "0.00",
+      "matchedIncome": "0.00"
+    },
+    {
+      "id": "tx_topup",
+      "version": 1,
+      "type": "merchant_topup",
+      "draft": {
+        "type": "merchant_topup",
+        "occurredAt": "2026-12-19T09:00:00+08:00",
+        "fromAccountId": "acct_bank",
+        "toAccountId": "acct_shop",
+        "paid": {
+          "currency": "CNY",
+          "amount": "20.00"
+        },
+        "fee": {
+          "mode": "included",
+          "money": {
+            "currency": "CNY",
+            "amount": "1.00"
+          },
+          "categoryId": "cat_fee"
+        },
+        "ledgerId": "ledger_daily",
+        "categoryId": "cat_topup"
+      },
+      "status": "posted",
+      "syncState": "local_only",
+      "businessDate": "2026-12-19",
+      "modifiedAt": "2026-12-19T04:00:00.000Z",
+      "principal": {
+        "amount": "19.00",
+        "currency": "CNY"
+      },
+      "feeAmount": {
+        "amount": "1.00",
+        "currency": "CNY"
+      },
+      "accountChanges": [
+        {
+          "accountId": "acct_bank",
+          "delta": {
+            "amount": "-20.00",
+            "currency": "CNY"
+          }
+        },
+        {
+          "accountId": "acct_shop",
+          "delta": {
+            "amount": "19.00",
+            "currency": "CNY"
+          }
+        }
+      ],
+      "affectedAccountIds": [
+        "acct_bank",
+        "acct_shop"
+      ],
+      "affectedLedgerIds": [
+        "ledger_daily"
+      ],
+      "reportImpact": {
+        "cash": {
+          "expenseDelta": {
+            "amount": "20.00",
+            "currency": "CNY"
+          },
+          "incomeDelta": {
+            "amount": "0.00",
+            "currency": "CNY"
+          }
+        },
+        "consumption": {
+          "expenseDelta": {
+            "amount": "1.00",
+            "currency": "CNY"
+          },
+          "incomeDelta": {
+            "amount": "0.00",
+            "currency": "CNY"
+          }
+        }
+      },
+      "allowedActions": [
+        "edit",
+        "delete",
+        "refund"
+      ],
+      "matchedExpense": "20.00",
+      "matchedIncome": "0.00"
+    }
+  ],
+  "wallets": {
+    "items": [
+      {
+        "type": "bank",
+        "withdrawable": true,
+        "currency": "CNY",
+        "id": "w_bank",
+        "name": "示例银行卡",
+        "version": 1,
+        "archived": false,
+        "prepaid": false,
+        "includeInAssets": true,
+        "accountId": "acct_bank",
+        "opening": {
+          "amount": "1000.00",
+          "currency": "CNY"
+        },
+        "openingDate": "2026-12-19",
+        "balance": {
+          "amount": "980.00",
+          "currency": "CNY"
+        }
+      },
+      {
+        "type": "merchant",
+        "withdrawable": false,
+        "currency": "CNY",
+        "id": "w_shop",
+        "name": "示例商家",
+        "version": 1,
+        "archived": false,
+        "prepaid": true,
+        "includeInAssets": false,
+        "accountId": "acct_shop",
+        "opening": {
+          "amount": "0.00",
+          "currency": "CNY"
+        },
+        "openingDate": "2026-12-19",
+        "balance": {
+          "amount": "14.00",
+          "currency": "CNY"
+        }
+      }
+    ],
+    "available": {
+      "amount": "980.00",
+      "currency": "CNY"
+    },
+    "prepaid": {
+      "amount": "14.00",
+      "currency": "CNY"
+    }
+  },
+  "upcoming": []
+}

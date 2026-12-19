@@ -1,0 +1,57 @@
+{
+  "REFUND_LIMIT_EXCEEDED": {
+    "code": "REFUND_LIMIT_EXCEEDED",
+    "message": "超出剩余可退额度",
+    "details": {
+      "originalId": "tx_purchase",
+      "defaultAccountId": "acct_shop",
+      "refundedPrincipal": {
+        "amount": "3.00",
+        "currency": "CNY"
+      },
+      "refundedFee": {
+        "amount": "0.00",
+        "currency": "CNY"
+      },
+      "remainingPrincipal": {
+        "amount": "5.00",
+        "currency": "CNY"
+      },
+      "remainingFee": {
+        "amount": "0.00",
+        "currency": "CNY"
+      }
+    },
+    "fieldErrors": {},
+    "retryable": false
+  },
+  "INSUFFICIENT_PREPAID": {
+    "code": "INSUFFICIENT_PREPAID",
+    "message": "商家余额不足或后续已有消费",
+    "details": {
+      "accountId": "acct_shop",
+      "shortfall": {
+        "amount": "1.00",
+        "currency": "CNY"
+      }
+    },
+    "fieldErrors": {},
+    "retryable": false
+  },
+  "VERSION_CONFLICT": {
+    "code": "VERSION_CONFLICT",
+    "message": "记录已变化，请重新查看",
+    "details": {
+      "version": 1
+    },
+    "fieldErrors": {},
+    "retryable": false
+  },
+  "PREVIEW_EXPIRED": {
+    "code": "PREVIEW_EXPIRED",
+    "message": "请重新预览",
+    "details": {},
+    "fieldErrors": {},
+    "retryable": false
+  }
+}

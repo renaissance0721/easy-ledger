@@ -1,0 +1,196 @@
+{
+  "preview": {
+    "method": "transactions.preview",
+    "args": {
+      "occurredAt": "2026-12-19T09:00:00+08:00",
+      "type": "merchant_topup",
+      "fromAccountId": "acct_bank",
+      "toAccountId": "acct_shop",
+      "paid": {
+        "currency": "CNY",
+        "amount": "20.00"
+      },
+      "fee": {
+        "mode": "included",
+        "money": {
+          "currency": "CNY",
+          "amount": "1.00"
+        }
+      }
+    },
+    "result": {
+      "canCommit": true,
+      "warnings": [],
+      "draft": {
+        "type": "merchant_topup",
+        "occurredAt": "2026-12-19T09:00:00+08:00",
+        "fromAccountId": "acct_bank",
+        "toAccountId": "acct_shop",
+        "paid": {
+          "currency": "CNY",
+          "amount": "20.00"
+        },
+        "fee": {
+          "mode": "included",
+          "money": {
+            "currency": "CNY",
+            "amount": "1.00"
+          },
+          "categoryId": "cat_fee"
+        },
+        "ledgerId": "ledger_daily",
+        "categoryId": "cat_topup"
+      },
+      "principal": {
+        "amount": "19.00",
+        "currency": "CNY"
+      },
+      "feeAmount": {
+        "amount": "1.00",
+        "currency": "CNY"
+      },
+      "received": {
+        "amount": "19.00",
+        "currency": "CNY"
+      },
+      "paid": {
+        "amount": "20.00",
+        "currency": "CNY"
+      },
+      "accountChanges": [
+        {
+          "accountId": "acct_bank",
+          "delta": {
+            "amount": "-20.00",
+            "currency": "CNY"
+          }
+        },
+        {
+          "accountId": "acct_shop",
+          "delta": {
+            "amount": "19.00",
+            "currency": "CNY"
+          }
+        }
+      ],
+      "reportImpact": {
+        "cash": {
+          "expenseDelta": {
+            "amount": "20.00",
+            "currency": "CNY"
+          },
+          "incomeDelta": {
+            "amount": "0.00",
+            "currency": "CNY"
+          }
+        },
+        "consumption": {
+          "expenseDelta": {
+            "amount": "1.00",
+            "currency": "CNY"
+          },
+          "incomeDelta": {
+            "amount": "0.00",
+            "currency": "CNY"
+          }
+        }
+      },
+      "previewId": "pv_topup"
+    }
+  },
+  "commit": {
+    "method": "transactions.commit",
+    "args": {
+      "previewId": "pv_topup",
+      "operationId": "op_topup"
+    },
+    "result": {
+      "id": "tx_topup",
+      "version": 1,
+      "type": "merchant_topup",
+      "draft": {
+        "type": "merchant_topup",
+        "occurredAt": "2026-12-19T09:00:00+08:00",
+        "fromAccountId": "acct_bank",
+        "toAccountId": "acct_shop",
+        "paid": {
+          "currency": "CNY",
+          "amount": "20.00"
+        },
+        "fee": {
+          "mode": "included",
+          "money": {
+            "currency": "CNY",
+            "amount": "1.00"
+          },
+          "categoryId": "cat_fee"
+        },
+        "ledgerId": "ledger_daily",
+        "categoryId": "cat_topup"
+      },
+      "status": "posted",
+      "syncState": "local_only",
+      "businessDate": "2026-12-19",
+      "modifiedAt": "2026-12-19T04:00:00.000Z",
+      "principal": {
+        "amount": "19.00",
+        "currency": "CNY"
+      },
+      "feeAmount": {
+        "amount": "1.00",
+        "currency": "CNY"
+      },
+      "accountChanges": [
+        {
+          "accountId": "acct_bank",
+          "delta": {
+            "amount": "-20.00",
+            "currency": "CNY"
+          }
+        },
+        {
+          "accountId": "acct_shop",
+          "delta": {
+            "amount": "19.00",
+            "currency": "CNY"
+          }
+        }
+      ],
+      "affectedAccountIds": [
+        "acct_bank",
+        "acct_shop"
+      ],
+      "affectedLedgerIds": [
+        "ledger_daily"
+      ],
+      "reportImpact": {
+        "cash": {
+          "expenseDelta": {
+            "amount": "20.00",
+            "currency": "CNY"
+          },
+          "incomeDelta": {
+            "amount": "0.00",
+            "currency": "CNY"
+          }
+        },
+        "consumption": {
+          "expenseDelta": {
+            "amount": "1.00",
+            "currency": "CNY"
+          },
+          "incomeDelta": {
+            "amount": "0.00",
+            "currency": "CNY"
+          }
+        }
+      },
+      "allowedActions": [
+        "edit",
+        "delete",
+        "refund"
+      ],
+      "undoOperationId": "op_topup"
+    }
+  }
+}

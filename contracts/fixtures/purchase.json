@@ -1,0 +1,155 @@
+{
+  "preview": {
+    "method": "transactions.preview",
+    "args": {
+      "occurredAt": "2026-12-19T10:00:00+08:00",
+      "type": "expense",
+      "title": "数字服务",
+      "fromAccountId": "acct_shop",
+      "paid": {
+        "currency": "CNY",
+        "amount": "8.00"
+      },
+      "categoryId": "cat_service"
+    },
+    "result": {
+      "canCommit": true,
+      "warnings": [],
+      "draft": {
+        "type": "prepaid_purchase",
+        "occurredAt": "2026-12-19T10:00:00+08:00",
+        "fromAccountId": "acct_shop",
+        "categoryId": "cat_service",
+        "title": "数字服务",
+        "paid": {
+          "currency": "CNY",
+          "amount": "8.00"
+        },
+        "ledgerId": "ledger_daily"
+      },
+      "principal": {
+        "amount": "8.00",
+        "currency": "CNY"
+      },
+      "feeAmount": {
+        "amount": "0.00",
+        "currency": "CNY"
+      },
+      "paid": {
+        "amount": "8.00",
+        "currency": "CNY"
+      },
+      "accountChanges": [
+        {
+          "accountId": "acct_shop",
+          "delta": {
+            "amount": "-8.00",
+            "currency": "CNY"
+          }
+        }
+      ],
+      "reportImpact": {
+        "cash": {
+          "expenseDelta": {
+            "amount": "0.00",
+            "currency": "CNY"
+          },
+          "incomeDelta": {
+            "amount": "0.00",
+            "currency": "CNY"
+          }
+        },
+        "consumption": {
+          "expenseDelta": {
+            "amount": "8.00",
+            "currency": "CNY"
+          },
+          "incomeDelta": {
+            "amount": "0.00",
+            "currency": "CNY"
+          }
+        }
+      },
+      "previewId": "pv_purchase"
+    }
+  },
+  "commit": {
+    "method": "transactions.commit",
+    "args": {
+      "previewId": "pv_purchase",
+      "operationId": "op_purchase"
+    },
+    "result": {
+      "id": "tx_purchase",
+      "version": 1,
+      "type": "prepaid_purchase",
+      "draft": {
+        "type": "prepaid_purchase",
+        "occurredAt": "2026-12-19T10:00:00+08:00",
+        "fromAccountId": "acct_shop",
+        "categoryId": "cat_service",
+        "title": "数字服务",
+        "paid": {
+          "currency": "CNY",
+          "amount": "8.00"
+        },
+        "ledgerId": "ledger_daily"
+      },
+      "status": "posted",
+      "syncState": "local_only",
+      "businessDate": "2026-12-19",
+      "modifiedAt": "2026-12-19T04:00:00.000Z",
+      "principal": {
+        "amount": "8.00",
+        "currency": "CNY"
+      },
+      "feeAmount": {
+        "amount": "0.00",
+        "currency": "CNY"
+      },
+      "accountChanges": [
+        {
+          "accountId": "acct_shop",
+          "delta": {
+            "amount": "-8.00",
+            "currency": "CNY"
+          }
+        }
+      ],
+      "affectedAccountIds": [
+        "acct_shop"
+      ],
+      "affectedLedgerIds": [
+        "ledger_daily"
+      ],
+      "reportImpact": {
+        "cash": {
+          "expenseDelta": {
+            "amount": "0.00",
+            "currency": "CNY"
+          },
+          "incomeDelta": {
+            "amount": "0.00",
+            "currency": "CNY"
+          }
+        },
+        "consumption": {
+          "expenseDelta": {
+            "amount": "8.00",
+            "currency": "CNY"
+          },
+          "incomeDelta": {
+            "amount": "0.00",
+            "currency": "CNY"
+          }
+        }
+      },
+      "allowedActions": [
+        "edit",
+        "delete",
+        "refund"
+      ],
+      "undoOperationId": "op_purchase"
+    }
+  }
+}

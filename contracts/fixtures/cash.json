@@ -1,0 +1,232 @@
+{
+  "trend": {
+    "currency": "CNY",
+    "expense": "20.00",
+    "income": "0.00",
+    "net": "-20.00",
+    "transactionCount": 3,
+    "recordedDays": 1,
+    "view": "cash",
+    "startDate": "2026-12-01",
+    "endDateExclusive": "2027-01-01",
+    "asOfDate": "2026-12-19",
+    "elapsedDays": 19,
+    "dailyAvgExpense": "1.05",
+    "dailyAvgIncome": "0.00",
+    "unconvertedCount": 0,
+    "granularity": "day",
+    "points": [
+      {
+        "date": "2026-12-01",
+        "currency": "CNY",
+        "expense": "0.00",
+        "income": "0.00",
+        "net": "0.00",
+        "transactionCount": 0,
+        "recordedDays": 0
+      },
+      {
+        "date": "2026-12-02",
+        "currency": "CNY",
+        "expense": "0.00",
+        "income": "0.00",
+        "net": "0.00",
+        "transactionCount": 0,
+        "recordedDays": 0
+      },
+      {
+        "date": "2026-12-03",
+        "currency": "CNY",
+        "expense": "0.00",
+        "income": "0.00",
+        "net": "0.00",
+        "transactionCount": 0,
+        "recordedDays": 0
+      },
+      {
+        "date": "2026-12-04",
+        "currency": "CNY",
+        "expense": "0.00",
+        "income": "0.00",
+        "net": "0.00",
+        "transactionCount": 0,
+        "recordedDays": 0
+      },
+      {
+        "date": "2026-12-05",
+        "currency": "CNY",
+        "expense": "0.00",
+        "income": "0.00",
+        "net": "0.00",
+        "transactionCount": 0,
+        "recordedDays": 0
+      },
+      {
+        "date": "2026-12-06",
+        "currency": "CNY",
+        "expense": "0.00",
+        "income": "0.00",
+        "net": "0.00",
+        "transactionCount": 0,
+        "recordedDays": 0
+      },
+      {
+        "date": "2026-12-07",
+        "currency": "CNY",
+        "expense": "0.00",
+        "income": "0.00",
+        "net": "0.00",
+        "transactionCount": 0,
+        "recordedDays": 0
+      },
+      {
+        "date": "2026-12-08",
+        "currency": "CNY",
+        "expense": "0.00",
+        "income": "0.00",
+        "net": "0.00",
+        "transactionCount": 0,
+        "recordedDays": 0
+      },
+      {
+        "date": "2026-12-09",
+        "currency": "CNY",
+        "expense": "0.00",
+        "income": "0.00",
+        "net": "0.00",
+        "transactionCount": 0,
+        "recordedDays": 0
+      },
+      {
+        "date": "2026-12-10",
+        "currency": "CNY",
+        "expense": "0.00",
+        "income": "0.00",
+        "net": "0.00",
+        "transactionCount": 0,
+        "recordedDays": 0
+      },
+      {
+        "date": "2026-12-11",
+        "currency": "CNY",
+        "expense": "0.00",
+        "income": "0.00",
+        "net": "0.00",
+        "transactionCount": 0,
+        "recordedDays": 0
+      },
+      {
+        "date": "2026-12-12",
+        "currency": "CNY",
+        "expense": "0.00",
+        "income": "0.00",
+        "net": "0.00",
+        "transactionCount": 0,
+        "recordedDays": 0
+      },
+      {
+        "date": "2026-12-13",
+        "currency": "CNY",
+        "expense": "0.00",
+        "income": "0.00",
+        "net": "0.00",
+        "transactionCount": 0,
+        "recordedDays": 0
+      },
+      {
+        "date": "2026-12-14",
+        "currency": "CNY",
+        "expense": "0.00",
+        "income": "0.00",
+        "net": "0.00",
+        "transactionCount": 0,
+        "recordedDays": 0
+      },
+      {
+        "date": "2026-12-15",
+        "currency": "CNY",
+        "expense": "0.00",
+        "income": "0.00",
+        "net": "0.00",
+        "transactionCount": 0,
+        "recordedDays": 0
+      },
+      {
+        "date": "2026-12-16",
+        "currency": "CNY",
+        "expense": "0.00",
+        "income": "0.00",
+        "net": "0.00",
+        "transactionCount": 0,
+        "recordedDays": 0
+      },
+      {
+        "date": "2026-12-17",
+        "currency": "CNY",
+        "expense": "0.00",
+        "income": "0.00",
+        "net": "0.00",
+        "transactionCount": 0,
+        "recordedDays": 0
+      },
+      {
+        "date": "2026-12-18",
+        "currency": "CNY",
+        "expense": "0.00",
+        "income": "0.00",
+        "net": "0.00",
+        "transactionCount": 0,
+        "recordedDays": 0
+      },
+      {
+        "date": "2026-12-19",
+        "currency": "CNY",
+        "expense": "20.00",
+        "income": "0.00",
+        "net": "-20.00",
+        "transactionCount": 3,
+        "recordedDays": 1
+      }
+    ]
+  },
+  "categories": {
+    "currency": "CNY",
+    "expense": "20.00",
+    "income": "0.00",
+    "net": "-20.00",
+    "transactionCount": 3,
+    "recordedDays": 1,
+    "view": "cash",
+    "startDate": "2026-12-01",
+    "endDateExclusive": "2027-01-01",
+    "asOfDate": "2026-12-19",
+    "elapsedDays": 19,
+    "dailyAvgExpense": "1.05",
+    "dailyAvgIncome": "0.00",
+    "unconvertedCount": 0,
+    "items": [
+      {
+        "categoryId": "cat_topup",
+        "name": "商家充值",
+        "icon": null,
+        "color": null,
+        "archived": false,
+        "kind": "expense",
+        "amount": "19.00",
+        "shareBps": 9500,
+        "transactionCount": 1
+      },
+      {
+        "categoryId": "cat_fee",
+        "name": "手续费",
+        "icon": null,
+        "color": null,
+        "archived": false,
+        "kind": "expense",
+        "amount": "1.00",
+        "shareBps": 500,
+        "transactionCount": 1
+      }
+    ]
+  }
+}

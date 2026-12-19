@@ -1,0 +1,159 @@
+{
+  "preview": {
+    "method": "refunds.preview",
+    "args": {
+      "occurredAt": "2026-12-19T11:00:00+08:00",
+      "type": "refund",
+      "originalId": "tx_purchase",
+      "principal": {
+        "currency": "CNY",
+        "amount": "3.00"
+      }
+    },
+    "result": {
+      "canCommit": true,
+      "warnings": [],
+      "draft": {
+        "type": "refund",
+        "occurredAt": "2026-12-19T11:00:00+08:00",
+        "principal": {
+          "currency": "CNY",
+          "amount": "3.00"
+        },
+        "originalId": "tx_purchase",
+        "ledgerId": "ledger_daily",
+        "toAccountId": "acct_shop",
+        "received": {
+          "amount": "3.00",
+          "currency": "CNY"
+        },
+        "categoryId": "cat_service"
+      },
+      "principal": {
+        "amount": "3.00",
+        "currency": "CNY"
+      },
+      "feeAmount": {
+        "amount": "0.00",
+        "currency": "CNY"
+      },
+      "received": {
+        "amount": "3.00",
+        "currency": "CNY"
+      },
+      "accountChanges": [
+        {
+          "accountId": "acct_shop",
+          "delta": {
+            "amount": "3.00",
+            "currency": "CNY"
+          }
+        }
+      ],
+      "reportImpact": {
+        "cash": {
+          "expenseDelta": {
+            "amount": "0.00",
+            "currency": "CNY"
+          },
+          "incomeDelta": {
+            "amount": "0.00",
+            "currency": "CNY"
+          }
+        },
+        "consumption": {
+          "expenseDelta": {
+            "amount": "-3.00",
+            "currency": "CNY"
+          },
+          "incomeDelta": {
+            "amount": "0.00",
+            "currency": "CNY"
+          }
+        }
+      },
+      "previewId": "pv_refund"
+    }
+  },
+  "commit": {
+    "method": "refunds.commit",
+    "args": {
+      "previewId": "pv_refund",
+      "operationId": "op_refund"
+    },
+    "result": {
+      "id": "tx_refund",
+      "version": 1,
+      "type": "refund",
+      "draft": {
+        "type": "refund",
+        "occurredAt": "2026-12-19T11:00:00+08:00",
+        "principal": {
+          "currency": "CNY",
+          "amount": "3.00"
+        },
+        "originalId": "tx_purchase",
+        "ledgerId": "ledger_daily",
+        "toAccountId": "acct_shop",
+        "received": {
+          "amount": "3.00",
+          "currency": "CNY"
+        },
+        "categoryId": "cat_service"
+      },
+      "status": "posted",
+      "syncState": "local_only",
+      "businessDate": "2026-12-19",
+      "modifiedAt": "2026-12-19T04:00:00.000Z",
+      "principal": {
+        "amount": "3.00",
+        "currency": "CNY"
+      },
+      "feeAmount": {
+        "amount": "0.00",
+        "currency": "CNY"
+      },
+      "accountChanges": [
+        {
+          "accountId": "acct_shop",
+          "delta": {
+            "amount": "3.00",
+            "currency": "CNY"
+          }
+        }
+      ],
+      "affectedAccountIds": [
+        "acct_shop"
+      ],
+      "affectedLedgerIds": [
+        "ledger_daily"
+      ],
+      "reportImpact": {
+        "cash": {
+          "expenseDelta": {
+            "amount": "0.00",
+            "currency": "CNY"
+          },
+          "incomeDelta": {
+            "amount": "0.00",
+            "currency": "CNY"
+          }
+        },
+        "consumption": {
+          "expenseDelta": {
+            "amount": "-3.00",
+            "currency": "CNY"
+          },
+          "incomeDelta": {
+            "amount": "0.00",
+            "currency": "CNY"
+          }
+        }
+      },
+      "allowedActions": [
+        "delete"
+      ],
+      "undoOperationId": "op_refund"
+    }
+  }
+}

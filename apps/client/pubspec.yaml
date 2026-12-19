@@ -1,0 +1,27 @@
+name: easy_ledger_client
+description: "Easy Ledger personal finance app for Windows and Android"
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: '>=3.10.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  material_ui: ^1.1.0
+  cupertino_icons: ^1.0.8
+  path_provider: ^2.1.5
+  path: ^1.9.1
+  easy_ledger:
+    path: ../../packages/dart_sdk
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

@@ -1,0 +1,54 @@
+{
+  "items": [
+    {
+      "type": "bank",
+      "withdrawable": true,
+      "currency": "CNY",
+      "id": "w_bank",
+      "name": "示例银行卡",
+      "version": 1,
+      "archived": false,
+      "prepaid": false,
+      "includeInAssets": true,
+      "accountId": "acct_bank",
+      "opening": {
+        "amount": "1000.00",
+        "currency": "CNY"
+      },
+      "openingDate": "2026-12-19",
+      "balance": {
+        "amount": "1000.00",
+        "currency": "CNY"
+      }
+    },
+    {
+      "type": "merchant",
+      "withdrawable": false,
+      "currency": "CNY",
+      "id": "w_shop",
+      "name": "示例商家",
+      "version": 1,
+      "archived": false,
+      "prepaid": true,
+      "includeInAssets": false,
+      "accountId": "acct_shop",
+      "opening": {
+        "amount": "0.00",
+        "currency": "CNY"
+      },
+      "openingDate": "2026-12-19",
+      "balance": {
+        "amount": "0.00",
+        "currency": "CNY"
+      }
+    }
+  ],
+  "available": {
+    "amount": "1000.00",
+    "currency": "CNY"
+  },
+  "prepaid": {
+    "amount": "0.00",
+    "currency": "CNY"
+  }
+}
