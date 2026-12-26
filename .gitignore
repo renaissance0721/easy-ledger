@@ -23,6 +23,8 @@ coverage/
 *.pfx
 *.p12
 *.dpapi
+*.elsign
+android.cer
 *.key
 *.pk8
 *.pem
