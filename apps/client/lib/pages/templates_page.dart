@@ -963,13 +963,8 @@ class _TemplateEditorDialogState extends State<_TemplateEditorDialog> {
                   selectedCategoryId: selectedNode?.id,
                   preferredColumns: 4,
                   allowCreate: true,
-                  onSelected: (id) {
-                    final picked = ctrl.categoryById(id);
-                    setState(() => _categoryId = id);
-                    if (picked == null || picked.children.isEmpty) {
-                      close();
-                    }
-                  },
+                  onSelected: (id) => setState(() => _categoryId = id),
+                  onConfirmed: close,
                 ),
               ),
             ],

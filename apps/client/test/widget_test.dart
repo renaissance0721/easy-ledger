@@ -57,6 +57,94 @@ Future<LedgerController> _emptyController() async {
 }
 
 void main() {
+  testWidgets('Mobile FX expense keeps USD price and debits actual CNY',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final ctrl = (await tester.runAsync(_seededController))!;
+    addTearDown(() => tester.runAsync(() => ctrl.ledger.close()));
+    final bank = ctrl.wallets!.items.firstWhere((w) => !w.prepaid);
+    await tester.runAsync(() => ctrl.saveManualRate(
+          code: 'USD',
+          date: '2026-12-19',
+          rate: '7.12',
+        ));
+    final nav = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(LedgerScope(
+      controller: ctrl,
+      child: MaterialApp(navigatorKey: nav, home: const Scaffold()),
+    ));
+    final result = nav.currentState!.push<TransactionRecord>(
+      MaterialPageRoute(
+        builder: (_) => TransactionFormPage(initialDraft: {
+          'type': 'expense',
+          'categoryId': 'cat_food',
+          'fromAccountId': bank.accountId,
+          'originalMoney': {'currency': 'USD', 'amount': '10.00'},
+        }),
+      ),
+    );
+    await _settleIsolate(tester);
+    final actual = find.byKey(const Key('mobile_cny_amount'));
+    await tester.enterText(actual, '73.58');
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomNumericKeypad), findsNothing);
+    await tester.tap(find.text('数字键盘'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('完成'));
+    for (var i = 0; i < 25 && nav.currentState!.canPop(); i++) {
+      await _settleIsolate(tester);
+    }
+    expect(nav.currentState!.canPop(), isFalse);
+    final saved = (await result)!;
+    expect(saved.originalMoney?.currency, 'USD');
+    expect(saved.originalMoney?.amount, '10.00');
+    expect(saved.draft['paid']['amount'], '73.58');
+    expect(saved.fx?.source, 'actual');
+    expect(ctrl.wallets!.balance.amount, '906.42');
+  });
+
+  testWidgets('Mobile top-up picker expands parent before selecting child',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final ctrl = (await tester.runAsync(_seededController))!;
+    addTearDown(() => tester.runAsync(() => ctrl.ledger.close()));
+    await tester.runAsync(() async {
+      await ctrl.ledger.call('categories.save', {
+        'operationId': EasyLedger.operationId(),
+        'name': '餐卡',
+        'kind': 'expense',
+        'parentId': 'cat_food',
+      });
+      await ctrl.refreshAll();
+    });
+    await tester.pumpWidget(LedgerScope(
+      controller: ctrl,
+      child: const MaterialApp(
+        home: TransactionFormPage(initialType: 'merchant_topup'),
+      ),
+    ));
+    await _settleIsolate(tester);
+    final toggle = find.byKey(const Key('mobile_topup_category_toggle'));
+    final panel = find.byKey(const Key('mobile_topup_category_panel'));
+    await tester.ensureVisible(toggle);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of: panel, matching: find.text('餐饮')));
+    await tester.pumpAndSettle();
+    expect(panel, findsOneWidget);
+    final child = find.widgetWithText(ChoiceChip, '餐卡');
+    await tester.ensureVisible(child);
+    await tester.pumpAndSettle();
+    await tester.tap(child);
+    await tester.pumpAndSettle();
+    expect(panel, findsNothing);
+    expect(find.text('餐饮 / 餐卡'), findsOneWidget);
+  });
+
   test('KeypadCalculator performs exact integer minor-unit arithmetic', () {
     final calc = KeypadCalculator(digits: 2);
     calc.inputDigit('2');
@@ -576,7 +664,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.textContaining(AppInfo.displayVersion), findsOneWidget);
-    expect(AppInfo.displayVersion, 'v0.4.13');
+    expect(AppInfo.displayVersion, 'v0.4.14');
+    expect(AppInfo.fullVersion, 'v0.4.14+24');
     await tester.tap(find.text('更多选项'));
     await _settleIsolate(tester);
     await tester.ensureVisible(find.text('显示 AI 入口占位'));

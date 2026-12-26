@@ -170,13 +170,8 @@ class AnchoredCategoryPicker extends StatelessWidget {
                   selectedCategoryId: selectedNode?.id,
                   preferredColumns: 4,
                   allowCreate: true,
-                  onSelected: (id) {
-                    onChanged(id);
-                    final picked = ctrl.categoryById(id);
-                    if (picked == null || picked.children.isEmpty) {
-                      close();
-                    }
-                  },
+                  onSelected: onChanged,
+                  onConfirmed: close,
                 ),
               ),
             ],

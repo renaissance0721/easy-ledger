@@ -16,6 +16,8 @@ class CategoryIconGrid extends StatefulWidget {
   final String kind; // 'expense' | 'income'
   final String? selectedCategoryId;
   final ValueChanged<String> onSelected;
+  /// Popovers stay open while browsing branches. Only a final choice closes them.
+  final VoidCallback? onConfirmed;
   final int preferredColumns;
   final bool allowCreate;
 
@@ -24,6 +26,7 @@ class CategoryIconGrid extends StatefulWidget {
     required this.kind,
     required this.selectedCategoryId,
     required this.onSelected,
+    this.onConfirmed,
     this.preferredColumns = 4,
     this.allowCreate = true,
   });
@@ -69,8 +72,12 @@ class _CategoryIconGridState extends State<CategoryIconGrid> {
     }
   }
 
+  void _confirm(String id) {
+    widget.onSelected(id);
+    widget.onConfirmed?.call();
+  }
+
   void _handleTapRoot(CategoryNode root) {
-    widget.onSelected(root.id);
     setState(() {
       if (root.children.isEmpty) {
         _expandedRootId = null;
@@ -84,11 +91,18 @@ class _CategoryIconGridState extends State<CategoryIconGrid> {
         _expandedSubIds.clear();
       }
     });
+    if (root.children.isEmpty) {
+      _confirm(root.id);
+    } else {
+      widget.onSelected(root.id);
+    }
   }
 
   void _handleTapChild(CategoryNode child) {
-    widget.onSelected(child.id);
-    if (child.children.isNotEmpty) {
+    if (child.children.isEmpty) {
+      _confirm(child.id);
+    } else {
+      widget.onSelected(child.id);
       setState(() {
         if (!_expandedSubIds.add(child.id)) {
           _expandedSubIds.remove(child.id);
@@ -113,7 +127,7 @@ class _CategoryIconGridState extends State<CategoryIconGrid> {
         }
         _lastAutoExpandedSelection = created.id;
       });
-      widget.onSelected(created.id);
+      _confirm(created.id);
     }
   }
 
@@ -206,7 +220,7 @@ class _CategoryIconGridState extends State<CategoryIconGrid> {
                     cs: cs,
                     lc: lc,
                     onTapParentDirectly: () =>
-                        widget.onSelected(expandedInThisRow!.id),
+                        _confirm(expandedInThisRow!.id),
                     onTapChild: _handleTapChild,
                     onCreateChild: (p) => _quickCreateCategory(parent: p),
                   ),

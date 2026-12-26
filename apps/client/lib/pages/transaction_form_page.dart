@@ -75,9 +75,14 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
   final _feeAmountCtrl = TextEditingController();
   final _noteCtrl = TextEditingController();
   final _noteFocus = FocusNode();
+  final _cnyFocus = FocusNode();
 
   late KeypadCalculator _keypad;
-  bool _editingNoteOnMobile = false;
+  bool get _usingSystemKeyboard => _noteFocus.hasFocus || _cnyFocus.hasFocus;
+
+  void _updateKeyboard() {
+    if (mounted) setState(() {});
+  }
 
   String? _templateId;
   List<String> _needsInput = const [];
@@ -105,11 +110,8 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
     _isPendingMode = widget.initialAsPending && !_isEditing && _type == 'expense';
     _occurredAt = DateTime.now();
     _keypad = KeypadCalculator(digits: 2);
-    _noteFocus.addListener(() {
-      if (mounted) {
-        setState(() => _editingNoteOnMobile = _noteFocus.hasFocus);
-      }
-    });
+    _noteFocus.addListener(_updateKeyboard);
+    _cnyFocus.addListener(_updateKeyboard);
     WidgetsBinding.instance.addPostFrameCallback((_) => _initFromSource());
   }
 
@@ -156,6 +158,10 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
   }
 
   void _applyDraft(Json d, {required bool keepOccurredAt}) {
+    _cnyOverrideCtrl.clear();
+    _rateCtrl.clear();
+    _showCustomRateField = false;
+    _pendingUnpriced = false;
     final rawType = (d['type'] ?? 'expense') as String;
     _type = rawType == 'prepaid_purchase' ? 'expense' : rawType;
     if (keepOccurredAt && d['occurredAt'] is String) {
@@ -296,6 +302,7 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
     _feeAmountCtrl.dispose();
     _noteCtrl.dispose();
     _noteFocus.dispose();
+    _cnyFocus.dispose();
     super.dispose();
   }
 
@@ -320,7 +327,10 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
     final ctrl = LedgerScope.of(context);
     setState(() {
       _type = next;
-      if (next != 'expense') _isPendingMode = false;
+      if (next != 'expense') {
+        _isPendingMode = false;
+        _pendingUnpriced = false;
+      }
       if (!['expense', 'income', 'merchant_topup'].contains(next)) {
         _currencyCode = 'CNY';
         _settleInOriginalCurrency = false;
@@ -819,7 +829,7 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
         ),
       ),
     );
-    if (chosen == null || !mounted) return;
+    if (chosen == null || chosen == _currencyCode || !mounted) return;
     setState(() {
       _currencyCode = chosen;
       _cachedQuote = null;
@@ -1837,7 +1847,29 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
                         ),
                       ),
 
-                      if (_isForeign && !_isEditingSettled)
+                      if (_isForeign && !_isEditingSettled) ...[
+                        if (!_pendingUnpriced)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                            child: AmountTextField(
+                              key: const Key('mobile_cny_amount'),
+                              controller: _cnyOverrideCtrl,
+                              focusNode: _cnyFocus,
+                              labelText: _isPendingMode
+                                  ? '预计扣款（人民币）'
+                                  : _settleInOriginalCurrency && activeAccountId != null
+                                      ? '折合人民币（钱包按 $_currencyCode 结算）'
+                                      : _type == 'income'
+                                          ? '实际到账（人民币）'
+                                          : '实际支付（人民币）',
+                              hintText: '选填，留空按汇率折算',
+                              prefixText: '¥ ',
+                              isDense: true,
+                              textInputAction: TextInputAction.done,
+                              onSubmitted: (_) => _cnyFocus.unfocus(),
+                              onChanged: (_) => _markDirty(),
+                            ),
+                          ),
                         Padding(
                           padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
                           child: Row(
@@ -1848,7 +1880,7 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
                                       ? '暂不折算（待实扣确认）'
                                       : (_cachedQuote != null
                                           ? '参考汇率 ${_cachedQuote!.rate} (${_cachedQuote!.date})'
-                                          : '无缓存汇率，可刷新或设待扣款'),
+                                          : '暂无参考汇率'),
                                   style: TextStyle(
                                       fontSize: 11.5, color: lc.prepaid),
                                   overflow: TextOverflow.ellipsis,
@@ -1875,7 +1907,7 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
                                   child: Text(
                                     _settleInOriginalCurrency
                                         ? '$_currencyCode直扣'
-                                        : '折算CNY',
+                                        : 'CNY结算',
                                     style: const TextStyle(fontSize: 12),
                                   ),
                                 ),
@@ -1894,7 +1926,7 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
                             ],
                           ),
                         ),
-
+                      ],
                       // Note Input + Live Amount Display Bar
                       Padding(
                         padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
@@ -1918,7 +1950,7 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
                             ),
                             const SizedBox(width: 10),
                             GestureDetector(
-                              onTap: () => _noteFocus.unfocus(),
+                              onTap: () => FocusScope.of(context).unfocus(),
                               child: Container(
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 10, vertical: 6),
@@ -1947,8 +1979,8 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
                         ),
                       ),
 
-                      // Hide custom keypad cleanly while system note keyboard is active
-                      if (!_editingNoteOnMobile && !_isEditingSettled)
+                      // Show only one keyboard while editing the note or CNY amount.
+                      if (!_usingSystemKeyboard && !_isEditingSettled)
                         BottomNumericKeypad(
                           calculator: _keypad,
                           submitLabel: _isPendingMode ? '存待扣' : '完成',
@@ -1967,9 +1999,9 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
                             padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
                             child: Row(
                               children: [
-                                if (_editingNoteOnMobile && !_isEditingSettled)
+                                if (_usingSystemKeyboard && !_isEditingSettled)
                                   OutlinedButton(
-                                    onPressed: () => _noteFocus.unfocus(),
+                                    onPressed: () => FocusScope.of(context).unfocus(),
                                     child: const Text('数字键盘'),
                                   ),
                                 const SizedBox(width: 8),
@@ -2091,13 +2123,10 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
                         kind: 'expense',
                         selectedCategoryId: _categoryId,
                         preferredColumns: 4,
+                        onConfirmed: close,
                         onSelected: (catId) {
-                          final picked = ctrl.categoryById(catId);
                           setState(() => _categoryId = catId);
                           _markDirty();
-                          if (picked == null || picked.children.isEmpty) {
-                            close();
-                          }
                         },
                       ),
                     ),
@@ -2508,6 +2537,9 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
       final foreignCur = toW.pockets.first.currency;
       if (foreignCur != 'CNY' && _currencyCode != foreignCur) {
         _currencyCode = foreignCur;
+        _cnyOverrideCtrl.clear();
+        _rateCtrl.clear();
+        _cachedQuote = null;
         _topupCreditInOriginalCurrency = true;
         _loadCachedQuote();
       }
