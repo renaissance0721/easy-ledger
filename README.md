@@ -37,9 +37,9 @@ dart run example/main.dart
 
 示例使用内存数据库。文件账本请放在 APP 私有数据目录，关闭前等待 `close()` 完成。当前数据库为本地明文 SQLite，测试时请用虚构数据。不要提交数据库、密钥或真实账单。
 
-## 在另一台 Windows 电脑打包 APK
+## 在另一台 Windows 电脑打包 APK 和 EXE
 
-请先按[迁移 Android 发布签名](docs/ANDROID_SIGNING.md)导入原签名。请勿重新生成密钥，也不要将签名备份提交到 Git。
+请按[迁移 Android 和 Windows 发布签名](docs/SIGNING.md)导入原签名。已有 Android 签名时可单独恢复 Windows 签名。请勿重新生成密钥或将签名备份提交到 Git。
 
 ## 版本范围
 

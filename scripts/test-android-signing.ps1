@@ -1,4 +1,5 @@
 #Requires -Version 7.2
+param([switch]$IncludeWindows)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/android-signing.ps1"
 function Assert-Rejected([scriptblock]$Action, [string]$Message) {
@@ -50,6 +51,45 @@ try {
     Assert-Rejected { Import-AndroidIdentity $dst $file $password $hash } '拒绝覆盖'
     if ((Get-FileHash "$src\android.p12").Hash -ne (Get-FileHash "$dst\android.p12").Hash) { throw 'Store changed' }
     Write-Host 'Android signing migration tests passed'
+    if ($IncludeWindows) {
+        $env:LOCALAPPDATA = $root
+        $id = [guid]::NewGuid().ToString()
+        $tempCert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=Test-$id" -CertStoreLocation 'Cert:\CurrentUser\My' -KeyExportPolicy Exportable -KeyAlgorithm RSA -NotAfter (Get-Date).AddDays(2)
+        $certPath = "Cert:\CurrentUser\My\$($tempCert.Thumbprint)"
+        try {
+            Export-PfxCertificate -Cert $tempCert -FilePath "$src\windows.pfx" -Password $wrong -CryptoAlgorithmOption AES256_SHA256 | Out-Null
+            Export-Certificate -Cert $tempCert -FilePath "$src\windows.cer" | Out-Null
+            $wrong | ConvertFrom-SecureString | Set-Content "$src\windows.dpapi" -NoNewline
+            $winHash = (Get-FileHash "$src\windows.cer").Hash
+            & "$PSScriptRoot/export-signing.ps1" -Platform Both
+            $both = (Get-ChildItem "$root\EasyLedger\Both-*.elsign").FullName
+            & "$PSScriptRoot/export-signing.ps1" -Platform Windows
+            $win = (Get-ChildItem "$root\EasyLedger\Windows-*.elsign").FullName
+            $env:LOCALAPPDATA = "$root\third"
+            $argsBoth = @{ Backup=$both; AndroidFingerprint=$hash; WindowsFingerprint=$winHash }
+            Assert-Rejected { & "$PSScriptRoot/import-signing.ps1" @argsBoth } '拒绝覆盖'
+            Remove-Item -LiteralPath $certPath -DeleteKey
+            Assert-Rejected { & "$PSScriptRoot/import-signing.ps1" -Backup $both -AndroidFingerprint $hash -WindowsFingerprint ('0'*64) } '指纹不符'
+            if (Test-Path "$root\third\EasyLedger\signing") { throw 'Unexpected partial import' }
+            & "$PSScriptRoot/import-signing.ps1" @argsBoth
+            if ((Get-FileHash "$root\third\EasyLedger\signing\windows.pfx").Hash -ne (Get-FileHash "$src\windows.pfx").Hash) { throw 'PFX changed' }
+            $testFile = "$root\sample.ps1"
+            Set-Content $testFile 'Write-Output "Test signing"'
+            $signed = Set-AuthenticodeSignature -FilePath $testFile -Certificate (Get-Item -LiteralPath $certPath) -HashAlgorithm SHA256
+            if ((Get-AuthenticodeSignature $testFile).SignerCertificate.Thumbprint -ne $tempCert.Thumbprint) { throw 'Authenticode test failed' }
+            Remove-Item -LiteralPath $certPath -DeleteKey
+            $env:LOCALAPPDATA = "$root\second"
+            & "$PSScriptRoot/import-signing.ps1" -Backup $both -Platform Windows -WindowsFingerprint $winHash
+            Remove-Item -LiteralPath $certPath -DeleteKey
+            Assert-Rejected { & "$PSScriptRoot/import-signing.ps1" -Backup $win -Platform Windows -WindowsFingerprint $winHash } '拒绝覆盖'
+            $env:LOCALAPPDATA = "$root\fourth"
+            & "$PSScriptRoot/import-signing.ps1" -Backup $win -Platform Windows -WindowsFingerprint $winHash
+            Write-Host 'Windows and combined signing migration tests passed'
+        } finally {
+            if (Test-Path -LiteralPath $certPath) { Remove-Item -LiteralPath $certPath -DeleteKey }
+            $tempCert.Dispose()
+        }
+    }
 } finally {
     $env:LOCALAPPDATA = $originalLocal
     $env:EL_TEST_STORE_PASS = $null

@@ -25,6 +25,7 @@ coverage/
 *.dpapi
 *.elsign
 android.cer
+windows.cer
 *.key
 *.pk8
 *.pem

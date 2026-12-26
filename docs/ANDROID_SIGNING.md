@@ -1,5 +1,7 @@
 # 迁移 Android 发布签名
 
+如需同时迁移 Windows 签名或只补装 Windows 证书，请使用[双端迁移工具](SIGNING.md)。
+
 适用于两台 Windows 电脑和 PowerShell 7.2 以上版本。在仓库根目录执行命令。请使用以后负责打包的 Windows 账户。迁移只涉及 Android，不会更换 Windows 签名。
 
 ## 原电脑
