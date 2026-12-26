@@ -25,6 +25,7 @@ extension _History on _Store {
       'principal': _money(row['principal'] as int),
       'refundFee': _money(row['fee'] as int),
       'received': draft['received'],
+      if (draft['originalMoney'] != null) 'originalMoney': draft['originalMoney'],
     };
   }
 
@@ -232,6 +233,14 @@ extension _History on _Store {
       if (sched != null && sched.isNotEmpty) return sched;
       final cid = draft['categoryId'];
       if (cid != null && catNames.containsKey(cid)) return catNames[cid]!;
+      if (draft['type'] == 'transfer' &&
+          draft['fromAccountId'] != null &&
+          draft['fromAccountId'] == draft['toAccountId'] &&
+          draft['fromCurrency'] != null &&
+          draft['toCurrency'] != null &&
+          draft['fromCurrency'] != draft['toCurrency']) {
+        return '${draft['fromCurrency']} → ${draft['toCurrency']} 换汇';
+      }
       return const {
             'transfer': '转账',
             'adjustment': '余额校正',
@@ -349,6 +358,14 @@ extension _History on _Store {
         draft['categoryId'],
       ]).firstOrNull?['name'];
       if (name != null) return name as String;
+    }
+    if (draft['type'] == 'transfer' &&
+        draft['fromAccountId'] != null &&
+        draft['fromAccountId'] == draft['toAccountId'] &&
+        draft['fromCurrency'] != null &&
+        draft['toCurrency'] != null &&
+        draft['fromCurrency'] != draft['toCurrency']) {
+      return '${draft['fromCurrency']} → ${draft['toCurrency']} 换汇';
     }
     return const {
           'transfer': '转账',
@@ -488,6 +505,45 @@ extension _History on _Store {
     [id],
   ).map((r) => r['account'] as String).toList();
 
+  List<String> _pockets(String id) => rows(
+    'SELECT wallet,currency FROM wallet_pocket_entries WHERE tx=? ORDER BY rowid',
+    [id],
+  ).map((r) => '${r['wallet']}:${r['currency']}').toList();
+
+  void _checkPrepaidPockets(Iterable<String> pocketKeys) {
+    for (final pk in pocketKeys.toSet()) {
+      final parts = pk.split(':');
+      if (parts.length != 2) continue;
+      final wid = parts[0];
+      final cur = parts[1];
+      final wRows = rows(
+        'SELECT w.prepaid,p.opening,c.digits FROM wallets w JOIN wallet_pockets p ON p.wallet=w.id AND p.currency=? JOIN currencies c ON c.code=p.currency WHERE w.id=?',
+        [cur, wid],
+      );
+      if (wRows.isEmpty || wRows.single['prepaid'] != 1) continue;
+      final wRow = wRows.single;
+      final bad = rows(
+        '''SELECT * FROM (
+        SELECT t.id,? + SUM(e.delta) OVER (ORDER BY t.utc_us,t.rowid ROWS UNBOUNDED PRECEDING) balance
+        FROM wallet_pocket_entries e JOIN transactions t ON e.tx=t.id
+        WHERE e.wallet=? AND e.currency=? AND t.deleted=0
+      ) WHERE balance<0 LIMIT 1''',
+        [wRow['opening'], wid, cur],
+      );
+      if (bad.isNotEmpty) {
+        _fail('INSUFFICIENT_PREPAID', '不可提现余额不足或后续已有消费', {
+          'walletId': wid,
+          'currency': cur,
+          'shortfall': _moneyCurrency(
+            -(bad.first['balance'] as int),
+            cur,
+            (wRow['digits'] as num).toInt(),
+          ),
+        });
+      }
+    }
+  }
+
   String _save(
     Json? old,
     _Plan r, {
@@ -497,6 +553,7 @@ extension _History on _Store {
     final d = Json.of(r.draft);
     final id = old?['id'] as String? ?? pendingId ?? _id('tx');
     final prior = old == null ? <String>[] : _accounts(id);
+    final priorPockets = old == null ? <String>[] : _pockets(id);
     final stamp = _req(d, 'occurredAt');
     if (d['originalId'] != null) {
       d['_origin'] = tx(_req(d, 'originalId'))['draft'];
@@ -556,35 +613,7 @@ extension _History on _Store {
     }
     _writeTxLedgers(id, ledgerId, linkedLedgerIds ?? r.linkedLedgerIds);
     _checkBalances([...prior, ...r.deltas.keys]);
-    for (final pk in affectedPockets) {
-      final parts = pk.split(':');
-      final wid = parts[0];
-      final cur = parts[1];
-      final wRow = one(
-        'SELECT w.prepaid,p.opening,c.digits FROM wallets w JOIN wallet_pockets p ON p.wallet=w.id AND p.currency=? JOIN currencies c ON c.code=p.currency WHERE w.id=?',
-        [cur, wid],
-      );
-      if (wRow['prepaid'] != 1) continue;
-      final bad = rows(
-        '''SELECT * FROM (
-        SELECT t.id,? + SUM(e.delta) OVER (ORDER BY t.utc_us,t.rowid ROWS UNBOUNDED PRECEDING) balance
-        FROM wallet_pocket_entries e JOIN transactions t ON e.tx=t.id
-        WHERE e.wallet=? AND e.currency=? AND t.deleted=0
-      ) WHERE balance<0 LIMIT 1''',
-        [wRow['opening'], wid, cur],
-      );
-      if (bad.isNotEmpty) {
-        _fail('INSUFFICIENT_PREPAID', '不可提现余额不足或后续已有消费', {
-          'walletId': wid,
-          'currency': cur,
-          'shortfall': _moneyCurrency(
-            -(bad.first['balance'] as int),
-            cur,
-            (wRow['digits'] as num).toInt(),
-          ),
-        });
-      }
-    }
+    _checkPrepaidPockets([...priorPockets, ...affectedPockets]);
     return id;
   }
 
@@ -666,11 +695,13 @@ extension _History on _Store {
         : method == 'transactions.delete';
     if (deleting) {
       if (old['deleted'] == 1) _fail('NOT_EDITABLE', '交易已在回收站');
+      final priorPockets = _pockets(id);
       db.execute(
         'UPDATE transactions SET deleted=1,version=version+1,modified_at=? WHERE id=?',
         [now, id],
       );
       _checkBalances(_accounts(id));
+      _checkPrepaidPockets(priorPockets);
     } else {
       if (!undo && old['deleted'] != 1) _fail('NOT_EDITABLE', '只能恢复已删除的交易');
       final d = _decode((target ?? old)['draft']);
@@ -729,6 +760,10 @@ extension _History on _Store {
     return {
       'transaction': row,
       'walletEntries': _walletEntryRows(id),
+      'walletPocketEntries': rows(
+        'SELECT * FROM wallet_pocket_entries WHERE tx=?',
+        [id],
+      ),
       'reportItems': _reportItemRows(id),
       'links': _linkRows(id),
       'pending': rows('SELECT * FROM pending WHERE posted=?', [id]),
@@ -767,6 +802,17 @@ extension _History on _Store {
         m['account'],
         m['delta'],
       ]);
+    }
+    for (final r in (snap['walletPocketEntries'] as List? ?? const [])) {
+      final m = _obj(r);
+      db.execute(
+        'INSERT OR IGNORE INTO wallet_pockets(wallet,currency,opening,since_day) VALUES(?,?,0,?)',
+        [m['wallet'], m['currency'], t['business_day']],
+      );
+      db.execute(
+        'INSERT INTO wallet_pocket_entries(tx,wallet,currency,delta) VALUES(?,?,?,?)',
+        [id, m['wallet'], m['currency'], m['delta']],
+      );
     }
     for (final r in (snap['reportItems'] as List? ?? const [])) {
       final m = _obj(r);
@@ -836,6 +882,13 @@ extension _History on _Store {
       db.execute(
         'INSERT INTO accounts(id,wallet,currency,opening,since_day) VALUES(?,?,?,?,?)',
         [a['id'], a['wallet'], a['currency'], a['opening'], a['since_day']],
+      );
+    }
+    for (final r in (snap['pockets'] as List? ?? const [])) {
+      final p = _obj(r);
+      db.execute(
+        'INSERT OR IGNORE INTO wallet_pockets(wallet,currency,opening,since_day) VALUES(?,?,?,?)',
+        [p['wallet'], p['currency'], p['opening'], p['since_day']],
       );
     }
   }
@@ -937,6 +990,7 @@ extension _History on _Store {
       _fail('VERSION_CONFLICT', '待扣款状态已变化，无法撤销实扣');
     }
     final affectedAccounts = _accounts(id);
+    final affectedPockets = _pockets(id);
     db.execute(
       '''UPDATE pending SET state='pending',posted=NULL,version=version+1,
       account=?,category=?,ordered_us=?,draft=?,estimate=?,modified_at=?,ledger=? WHERE id=?''',
@@ -952,10 +1006,12 @@ extension _History on _Store {
       ],
     );
     db.execute('DELETE FROM wallet_entries WHERE tx=?', [id]);
+    db.execute('DELETE FROM wallet_pocket_entries WHERE tx=?', [id]);
     db.execute('DELETE FROM report_items WHERE tx=?', [id]);
     db.execute('DELETE FROM transaction_ledgers WHERE tx=?', [id]);
     db.execute('DELETE FROM transactions WHERE id=?', [id]);
     _checkBalances(affectedAccounts);
+    _checkPrepaidPockets(affectedPockets);
     _syncUndo = {
       'kind': 'pending',
       'pendingId': id,
@@ -980,6 +1036,7 @@ extension _History on _Store {
     final createdTxId = prev['createdTxId'] as String?;
     final createdTxVer = prev['createdTxVersion'] as int?;
     List<String> affectedAccounts = const [];
+    List<String> affectedPockets = const [];
     if (createdTxId != null) {
       final currTx = rows(
         'SELECT version,deleted FROM transactions WHERE id=?',
@@ -992,6 +1049,7 @@ extension _History on _Store {
       }
       _checkChildren(createdTxId);
       affectedAccounts = _accounts(createdTxId);
+      affectedPockets = _pockets(createdTxId);
     }
     final beforeRow = prev['beforeRow'];
     if (beforeRow == null) {
@@ -1013,10 +1071,12 @@ extension _History on _Store {
     }
     if (createdTxId != null) {
       db.execute('DELETE FROM wallet_entries WHERE tx=?', [createdTxId]);
+      db.execute('DELETE FROM wallet_pocket_entries WHERE tx=?', [createdTxId]);
       db.execute('DELETE FROM report_items WHERE tx=?', [createdTxId]);
       db.execute('DELETE FROM transaction_ledgers WHERE tx=?', [createdTxId]);
       db.execute('DELETE FROM transactions WHERE id=?', [createdTxId]);
       _checkBalances(affectedAccounts);
+      _checkPrepaidPockets(affectedPockets);
     }
     _syncUndo = {
       'kind': 'occurrence',
@@ -1032,6 +1092,7 @@ extension _History on _Store {
 
   void _purgeTxRow(String id) {
     db.execute('DELETE FROM wallet_entries WHERE tx=?', [id]);
+    db.execute('DELETE FROM wallet_pocket_entries WHERE tx=?', [id]);
     db.execute('DELETE FROM report_items WHERE tx=?', [id]);
     db.execute('DELETE FROM transaction_ledgers WHERE tx=?', [id]);
     db.execute('DELETE FROM pending WHERE posted=?', [id]);
@@ -1096,6 +1157,7 @@ extension _History on _Store {
         walletSnaps.add({
           'wallet': one('SELECT * FROM wallets WHERE id=?', [wid]),
           'accounts': rows('SELECT * FROM accounts WHERE wallet=?', [wid]),
+          'pockets': rows('SELECT * FROM wallet_pockets WHERE wallet=?', [wid]),
         });
         db.execute('DELETE FROM accounts WHERE wallet=?', [wid]);
         db.execute('DELETE FROM wallets WHERE id=?', [wid]);

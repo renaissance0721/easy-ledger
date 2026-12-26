@@ -37,7 +37,7 @@ Future<void> main() async {
         intervalMin > 0 ? Duration(minutes: intervalMin) : null,
   );
   stdout.writeln(
-    'Easy Ledger Sync Server v0.4.14 listening on http://$host:${server.port} (data: $dataDir, stripSubscriptions: $stripSubscriptions)',
+    'Easy Ledger Sync Server v0.4.15 listening on http://$host:${server.port} (data: $dataDir, stripSubscriptions: $stripSubscriptions)',
   );
 
   ProcessSignal.sigint.watch().listen((_) async {

@@ -129,6 +129,7 @@ class _WalletsPageState extends State<WalletsPage> {
               'accountDetail': editing.accountDetail ?? '',
               'accountDetail2': editing.accountDetail2 ?? '',
               'hideCny': editing.hideCny,
+              'boundCategoryIds': editing.boundCategoryIds,
               if (editing.icon != null) 'icon': editing.icon,
               if (editing.color != null) 'color': editing.color,
               if (editing.note != null) 'note': editing.note,
@@ -974,6 +975,14 @@ class _WalletCard extends StatelessWidget {
                                 text: '已归档',
                                 color: lc.textSecondary,
                                 background: lc.surfaceSubtle,
+                              ),
+                            if (wallet.hasBoundCategories)
+                              TagBadge(
+                                text: wallet.boundCategoryIds.length == 1
+                                    ? '仅限·${ctrl.categoryDisplayName(wallet.boundCategoryIds.first)}'
+                                    : '限定 ${wallet.boundCategoryIds.length} 个分类',
+                                color: cs.primary,
+                                background: cs.primary.withValues(alpha: 0.1),
                               ),
                             if (expiryDays != null)
                               expiryDays < 0
@@ -2016,6 +2025,7 @@ class _WalletEditorDialogState extends State<_WalletEditorDialog> {
   String _primaryCurrency = 'CNY';
   final List<_ExtraPocketDraft> _extraPockets = [];
   final Set<String> _removedEditPockets = {};
+  final Set<String> _boundCategoryIds = {};
 
   bool _saving = false;
   String? _error;
@@ -2049,6 +2059,9 @@ class _WalletEditorDialogState extends State<_WalletEditorDialog> {
       _noteCtrl.text = e.note ?? '';
       _icon = e.icon ?? e.type;
       _color = e.color ?? '#0F766E';
+      _boundCategoryIds
+        ..clear()
+        ..addAll(e.boundCategoryIds);
       _userPickedIcon = true;
       _userPickedColor = true;
       _multiCurrencyMode = e.isMultiCurrency;
@@ -2255,6 +2268,7 @@ class _WalletEditorDialogState extends State<_WalletEditorDialog> {
         'accountDetail2': isBankAccount ? _detail2Ctrl.text.trim() : '',
         'note': _noteCtrl.text.trim(),
         'balanceExpires': _balanceExpires,
+        'boundCategoryIds': _boundCategoryIds.toList(),
       };
 
       // Strictly follow backend rule:
@@ -2454,6 +2468,202 @@ class _WalletEditorDialogState extends State<_WalletEditorDialog> {
     );
     if (picked != null && mounted) {
       setState(() => _balanceExpires = LedgerFormat.dateYmd(picked));
+    }
+  }
+
+  Widget _buildBoundCategoriesField(
+    LedgerController ctrl,
+    LedgerColors lc,
+    ColorScheme cs,
+  ) {
+    final expenseTree = (ctrl.categories?.tree ?? const <CategoryNode>[])
+        .where((c) => c.kind == 'expense')
+        .toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        InkWell(
+          key: const Key('wallet_bound_categories_field'),
+          onTap: () => _pickBoundCategories(ctrl, expenseTree),
+          borderRadius: BorderRadius.circular(12),
+          child: InputDecorator(
+            decoration: InputDecoration(
+              labelText: '绑定支出分类（可选）',
+              helperText: '绑定后，记一笔选择对应分类（含子分类）时才在支出账户中显示该钱包',
+              suffixIcon: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_boundCategoryIds.isNotEmpty)
+                    IconButton(
+                      tooltip: '清除绑定分类',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () =>
+                          setState(() => _boundCategoryIds.clear()),
+                      icon: const Icon(Icons.close_rounded, size: 18),
+                    ),
+                  const Padding(
+                    padding: EdgeInsets.only(right: 10),
+                    child: Icon(Icons.category_outlined, size: 18),
+                  ),
+                ],
+              ),
+            ),
+            child: _boundCategoryIds.isEmpty
+                ? Text(
+                    '不限制（所有支出分类均可见）',
+                    style: TextStyle(color: lc.textSecondary, fontSize: 13.5),
+                  )
+                : Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final cid in _boundCategoryIds)
+                        InputChip(
+                          label: Text(
+                            ctrl.categoryPath(cid),
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          visualDensity: VisualDensity.compact,
+                          onDeleted: () =>
+                              setState(() => _boundCategoryIds.remove(cid)),
+                        ),
+                    ],
+                  ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _pickBoundCategories(
+    LedgerController ctrl,
+    List<CategoryNode> expenseTree,
+  ) async {
+    final temp = Set<String>.from(_boundCategoryIds);
+    final applied = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(ctx).height * 0.72,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
+                  child: Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          '选择绑定的支出分类',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      if (temp.isNotEmpty)
+                        TextButton(
+                          onPressed: () => setSheet(() => temp.clear()),
+                          child: const Text('清空'),
+                        ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
+                  child: Text(
+                    '留空表示通用钱包（所有分类均可见）；绑定父分类会自动覆盖其所有子分类。',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: ctx.ledgerColors.textSecondary,
+                    ),
+                  ),
+                ),
+                Flexible(
+                  child: ListView(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    children: [
+                      for (final root in expenseTree) ...[
+                        CheckboxListTile(
+                          dense: true,
+                          value: temp.contains(root.id),
+                          title: Text(
+                            root.name,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 14,
+                            ),
+                          ),
+                          onChanged: (v) => setSheet(() {
+                            if (v == true) {
+                              temp.add(root.id);
+                            } else {
+                              temp.remove(root.id);
+                            }
+                          }),
+                        ),
+                        for (final child in root.children)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 24),
+                            child: CheckboxListTile(
+                              dense: true,
+                              value: temp.contains(child.id),
+                              title: Text(
+                                child.name,
+                                style: const TextStyle(fontSize: 13.5),
+                              ),
+                              subtitle: temp.contains(root.id)
+                                  ? Text(
+                                      '已由父分类“${root.name}”自动包含',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: ctx.ledgerColors.textSecondary,
+                                      ),
+                                    )
+                                  : null,
+                              onChanged: (v) => setSheet(() {
+                                if (v == true) {
+                                  temp.add(child.id);
+                                } else {
+                                  temp.remove(child.id);
+                                }
+                              }),
+                            ),
+                          ),
+                      ],
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 8, 18, 14),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: () => Navigator.of(ctx).pop(true),
+                      child: Text(
+                        temp.isEmpty ? '不限制分类' : '确认绑定 (${temp.length})',
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (applied == true && mounted) {
+      setState(() {
+        _boundCategoryIds
+          ..clear()
+          ..addAll(temp);
+      });
     }
   }
 
@@ -3401,6 +3611,8 @@ class _WalletEditorDialogState extends State<_WalletEditorDialog> {
                 ),
             ],
           ),
+          const SizedBox(height: 14),
+          _buildBoundCategoriesField(ctrl, lc, cs),
           const SizedBox(height: 14),
           TextField(
             controller: _noteCtrl,

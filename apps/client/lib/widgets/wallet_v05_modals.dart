@@ -49,7 +49,13 @@ class _WalletPocketsModalState extends State<WalletPocketsModal> {
   String _fxToCur = 'USD';
   final _fxFromCtrl = TextEditingController();
   final _fxToCtrl = TextEditingController();
+  final _fxFeeCtrl = TextEditingController();
   final _fxNoteCtrl = TextEditingController();
+  String _fxFeeMode = 'none'; // none | included | additional
+  String _fxFeeCur = 'CNY';
+  String _fxFeeCategoryId = 'cat_fee';
+  bool _fxFeeCurCustomized = false;
+  DateTime _fxOccurredAt = DateTime.now();
 
   bool _busy = false;
   String? _error;
@@ -60,6 +66,7 @@ class _WalletPocketsModalState extends State<WalletPocketsModal> {
     _adjustDeltaCtrl.dispose();
     _fxFromCtrl.dispose();
     _fxToCtrl.dispose();
+    _fxFeeCtrl.dispose();
     _fxNoteCtrl.dispose();
     super.dispose();
   }
@@ -188,9 +195,30 @@ class _WalletPocketsModalState extends State<WalletPocketsModal> {
     }
   }
 
+  Future<void> _pickFxDateTime() async {
+    final d = await showDatePicker(
+      context: context,
+      initialDate: _fxOccurredAt,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2035),
+      locale: const Locale('zh', 'CN'),
+    );
+    if (d == null || !mounted) return;
+    final t = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(_fxOccurredAt),
+    );
+    if (!mounted) return;
+    final time = t ?? TimeOfDay.fromDateTime(_fxOccurredAt);
+    setState(() {
+      _fxOccurredAt = DateTime(d.year, d.month, d.day, time.hour, time.minute);
+    });
+  }
+
   Future<void> _submitExchange(LedgerController ctrl, WalletItem w) async {
     final fromAmt = _fxFromCtrl.text.trim();
     final toAmt = _fxToCtrl.text.trim();
+    final feeAmt = _fxFeeCtrl.text.trim();
     if (_fxFromCur == _fxToCur) {
       setState(() => _error = '卖出币种与买入币种不能相同');
       return;
@@ -199,22 +227,35 @@ class _WalletPocketsModalState extends State<WalletPocketsModal> {
       setState(() => _error = '请输入卖出金额和买入金额');
       return;
     }
+    if (_fxFeeMode != 'none' && feeAmt.isEmpty) {
+      setState(() => _error = '请输入手续费金额，或切换为无手续费');
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
+      final feeCur = _fxFeeCurCustomized ? _fxFeeCur : _fxFromCur;
       final pv = await ctrl.ledger.call('transactions.preview', {
         'type': 'transfer',
-        'occurredAt': EasyLedger.timestamp(),
+        'occurredAt': EasyLedger.timestamp(_fxOccurredAt),
         'fromAccountId': w.accountId,
         'toAccountId': w.accountId,
         'fromCurrency': _fxFromCur,
         'toCurrency': _fxToCur,
         'fromMoney': {'currency': _fxFromCur, 'amount': fromAmt},
         'toMoney': {'currency': _fxToCur, 'amount': toAmt},
+        if (_fxFeeMode != 'none')
+          'fee': {
+            'mode': _fxFeeMode,
+            'money': {'currency': feeCur, 'amount': feeAmt},
+            'categoryId': _fxFeeCategoryId,
+          }
+        else
+          'fee': {'mode': 'none'},
         'note': _fxNoteCtrl.text.trim().isEmpty
-            ? '${w.name} $_fxFromCur → $_fxToCur 兑换'
+            ? '${w.name} $_fxFromCur → $_fxToCur 换汇'
             : _fxNoteCtrl.text.trim(),
       });
       final committed = await ctrl.ledger.call('transactions.commit', {
@@ -226,16 +267,21 @@ class _WalletPocketsModalState extends State<WalletPocketsModal> {
       final undoId = committed['undoOperationId'] as String?;
       _fxFromCtrl.clear();
       _fxToCtrl.clear();
+      _fxFeeCtrl.clear();
       _fxNoteCtrl.clear();
-      setState(() => _showExchange = false);
+      setState(() {
+        _fxFeeMode = 'none';
+        _fxFeeCurCustomized = false;
+        _showExchange = false;
+      });
       if (undoId != null) {
         AppToast.showUndoable(
           context,
-          '已完成 $_fxFromCur → $_fxToCur 兑换',
+          '已完成 $_fxFromCur → $_fxToCur 换汇',
           onUndo: () => ctrl.undoOperation(undoId),
         );
       } else {
-        AppToast.show(context, '已完成 $_fxFromCur → $_fxToCur 兑换');
+        AppToast.show(context, '已完成 $_fxFromCur → $_fxToCur 换汇');
       }
     } catch (e) {
       if (mounted) setState(() => _error = LedgerFormat.friendlyError(e));
@@ -280,6 +326,17 @@ class _WalletPocketsModalState extends State<WalletPocketsModal> {
         (c) => c != _fxFromCur,
         orElse: () => 'CNY',
       );
+    }
+    if (!_fxFeeCurCustomized || !allCodes.contains(_fxFeeCur)) {
+      _fxFeeCur = _fxFromCur;
+    }
+    final expenseCats = (ctrl.categories?.items ?? const <CategoryNode>[])
+        .where((c) => c.kind == 'expense')
+        .toList();
+    if (!expenseCats.any((c) => c.id == _fxFeeCategoryId)) {
+      _fxFeeCategoryId = expenseCats.any((c) => c.id == 'cat_fee')
+          ? 'cat_fee'
+          : (expenseCats.firstOrNull?.id ?? 'cat_fee');
     }
 
     return AdaptiveFormScaffold(
@@ -445,7 +502,12 @@ class _WalletPocketsModalState extends State<WalletPocketsModal> {
                                 AnchoredOption(value: code, label: code),
                             ],
                             onChanged: (v) {
-                              if (v != null) setState(() => _fxFromCur = v);
+                              if (v != null) {
+                                setState(() {
+                                  _fxFromCur = v;
+                                  if (!_fxFeeCurCustomized) _fxFeeCur = v;
+                                });
+                              }
                             },
                           ),
                         ),
@@ -482,6 +544,7 @@ class _WalletPocketsModalState extends State<WalletPocketsModal> {
                             maxDecimals:
                                 ctrl.currencyByCode(_fxFromCur)?.digits ?? 2,
                             isDense: true,
+                            onChanged: (_) => setState(() {}),
                           ),
                         ),
                         const SizedBox(width: 10),
@@ -493,9 +556,150 @@ class _WalletPocketsModalState extends State<WalletPocketsModal> {
                             maxDecimals:
                                 ctrl.currencyByCode(_fxToCur)?.digits ?? 2,
                             isDense: true,
+                            onChanged: (_) => setState(() {}),
                           ),
                         ),
                       ],
+                    ),
+                    if (_impliedRateLabel(
+                          _fxFromCtrl.text,
+                          _fxToCtrl.text,
+                          _fxFromCur,
+                          _fxToCur,
+                        ) !=
+                        null) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        _impliedRateLabel(
+                          _fxFromCtrl.text,
+                          _fxToCtrl.text,
+                          _fxFromCur,
+                          _fxToCur,
+                        )!,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: cs.primary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    const Text(
+                      '手续费（可选）',
+                      style:
+                          TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        ChoiceChip(
+                          label: const Text('无手续费'),
+                          selected: _fxFeeMode == 'none',
+                          visualDensity: VisualDensity.compact,
+                          onSelected: (_) =>
+                              setState(() => _fxFeeMode = 'none'),
+                        ),
+                        ChoiceChip(
+                          label: const Text('内扣'),
+                          selected: _fxFeeMode == 'included',
+                          visualDensity: VisualDensity.compact,
+                          onSelected: (_) =>
+                              setState(() => _fxFeeMode = 'included'),
+                        ),
+                        ChoiceChip(
+                          label: const Text('额外收取'),
+                          selected: _fxFeeMode == 'additional',
+                          visualDensity: VisualDensity.compact,
+                          onSelected: (_) =>
+                              setState(() => _fxFeeMode = 'additional'),
+                        ),
+                      ],
+                    ),
+                    if (_fxFeeMode != 'none') ...[
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          SizedBox(
+                            width: 104,
+                            child: AnchoredDropdownField<String>(
+                              value: _fxFeeCur,
+                              decoration: const InputDecoration(
+                                labelText: '币种',
+                                isDense: true,
+                              ),
+                              options: [
+                                for (final code in allCodes)
+                                  AnchoredOption(value: code, label: code),
+                              ],
+                              onChanged: (v) {
+                                if (v != null) {
+                                  setState(() {
+                                    _fxFeeCur = v;
+                                    _fxFeeCurCustomized = true;
+                                  });
+                                }
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: AmountTextField(
+                              controller: _fxFeeCtrl,
+                              labelText: '手续费 ($_fxFeeCur)',
+                              hintText: '0.00',
+                              maxDecimals:
+                                  ctrl.currencyByCode(_fxFeeCur)?.digits ?? 2,
+                              isDense: true,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        _fxFeeMode == 'included'
+                            ? '内扣：卖出金额已包含手续费，不再额外扣减账户余额，手续费折算 CNY 计入支出。'
+                            : '额外收取：除卖出金额外，将额外从 $_fxFeeCur 余额扣减手续费并折算 CNY 计入支出。',
+                        style:
+                            TextStyle(fontSize: 11.5, color: lc.textSecondary),
+                      ),
+                      if (expenseCats.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        AnchoredDropdownField<String>(
+                          value: _fxFeeCategoryId,
+                          decoration: const InputDecoration(
+                            labelText: '手续费分类',
+                            isDense: true,
+                          ),
+                          options: [
+                            for (final c in expenseCats)
+                              AnchoredOption(value: c.id, label: c.name),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) {
+                              setState(() => _fxFeeCategoryId = v);
+                            }
+                          },
+                        ),
+                      ],
+                    ],
+                    const SizedBox(height: 10),
+                    InkWell(
+                      onTap: _pickFxDateTime,
+                      borderRadius: BorderRadius.circular(10),
+                      child: InputDecorator(
+                        decoration: const InputDecoration(
+                          labelText: '换汇时间',
+                          isDense: true,
+                          suffixIcon:
+                              Icon(Icons.edit_calendar_rounded, size: 17),
+                        ),
+                        child: Text(
+                          '${LedgerFormat.dateYmd(_fxOccurredAt)} ${LedgerFormat.shortTime(EasyLedger.timestamp(_fxOccurredAt))}',
+                          style: const TextStyle(fontSize: 13),
+                        ),
+                      ),
                     ),
                     const SizedBox(height: 10),
                     TextField(
@@ -1265,6 +1469,451 @@ class _PaymentChannelEditorModalState extends State<PaymentChannelEditorModal> {
         FilledButton(
           onPressed: _saving ? null : _save,
           child: Text(_saving ? '保存中...' : '保存'),
+        ),
+      ],
+    );
+  }
+}
+
+String? _impliedRateLabel(
+  String fromRaw,
+  String toRaw,
+  String fromCur,
+  String toCur,
+) {
+  final f = double.tryParse(fromRaw.trim());
+  final t = double.tryParse(toRaw.trim());
+  if (f == null || t == null || f <= 0 || t <= 0 || fromCur == toCur) {
+    return null;
+  }
+  final ratio = t / f;
+  final inv = f / t;
+  String fmt(double v) =>
+      v.toStringAsFixed(v >= 100 ? 2 : 4).replaceFirst(RegExp(r'\.?0+$'), '');
+  return '实际折合：1 $fromCur ≈ ${fmt(ratio)} $toCur（1 $toCur ≈ ${fmt(inv)} $fromCur）';
+}
+
+/// Modal to edit an existing FX exchange / foreign transfer record without
+/// losing original currency fields, fee currency, or timestamp.
+class FxExchangeModal extends StatefulWidget {
+  final TransactionRecord editing;
+
+  const FxExchangeModal({super.key, required this.editing});
+
+  static Future<TransactionRecord?> show(
+    BuildContext context, {
+    required TransactionRecord editing,
+  }) {
+    return AdaptiveFormModal.show<TransactionRecord>(
+      context,
+      maxWidth: 520,
+      maxHeight: 720,
+      builder: (_) => FxExchangeModal(editing: editing),
+    );
+  }
+
+  @override
+  State<FxExchangeModal> createState() => _FxExchangeModalState();
+}
+
+class _FxExchangeModalState extends State<FxExchangeModal> {
+  late String _fromAccountId;
+  late String _toAccountId;
+  late String _fromCur;
+  late String _toCur;
+  late DateTime _occurredAt;
+  late String _feeMode;
+  late String _feeCur;
+  late String _feeCategoryId;
+  bool _feeCurCustomized = false;
+
+  final _fromCtrl = TextEditingController();
+  final _toCtrl = TextEditingController();
+  final _feeCtrl = TextEditingController();
+  final _noteCtrl = TextEditingController();
+
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final tx = widget.editing;
+    final d = tx.draft;
+    _fromAccountId = tx.fromAccountId ?? '';
+    _toAccountId = tx.toAccountId ?? _fromAccountId;
+    _fromCur = (tx.fromCurrency ?? tx.fromMoney?.currency ?? 'CNY').toUpperCase();
+    _toCur = (tx.toCurrency ?? tx.toMoney?.currency ?? 'USD').toUpperCase();
+    _occurredAt = DateTime.tryParse(tx.occurredAt)?.toLocal() ?? DateTime.now();
+    _fromCtrl.text = tx.fromMoney?.amount ?? '';
+    _toCtrl.text = tx.toMoney?.amount ?? '';
+    _noteCtrl.text = (d['note'] ?? '').toString();
+    _feeMode = tx.feeMode;
+    final fm = tx.feeOriginalMoney;
+    _feeCur = (fm?.currency ?? _fromCur).toUpperCase();
+    _feeCurCustomized = fm != null && _feeCur != _fromCur;
+    _feeCtrl.text = fm?.amount ?? '';
+    _feeCategoryId = tx.feeCategoryId ?? 'cat_fee';
+  }
+
+  @override
+  void dispose() {
+    _fromCtrl.dispose();
+    _toCtrl.dispose();
+    _feeCtrl.dispose();
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickDateTime() async {
+    final d = await showDatePicker(
+      context: context,
+      initialDate: _occurredAt,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2035),
+      locale: const Locale('zh', 'CN'),
+    );
+    if (d == null || !mounted) return;
+    final t = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(_occurredAt),
+    );
+    if (!mounted) return;
+    final time = t ?? TimeOfDay.fromDateTime(_occurredAt);
+    setState(() {
+      _occurredAt = DateTime(d.year, d.month, d.day, time.hour, time.minute);
+    });
+  }
+
+  Future<void> _save() async {
+    if (_busy) return;
+    final ctrl = LedgerScope.of(context);
+    final fromAmt = _fromCtrl.text.trim();
+    final toAmt = _toCtrl.text.trim();
+    final feeAmt = _feeCtrl.text.trim();
+    if (_fromAccountId == _toAccountId && _fromCur == _toCur) {
+      setState(() => _error = '同一账户内换汇须选择不同币种');
+      return;
+    }
+    if (fromAmt.isEmpty || toAmt.isEmpty) {
+      setState(() => _error = '请输入卖出金额和买入金额');
+      return;
+    }
+    if (_feeMode != 'none' && feeAmt.isEmpty) {
+      setState(() => _error = '请输入手续费金额，或切换为无手续费');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final tx = widget.editing;
+      final feeCur = _feeCurCustomized ? _feeCur : _fromCur;
+      final payload = <String, dynamic>{
+        'id': tx.id,
+        'expectedVersion': tx.version,
+        'type': 'transfer',
+        'ledgerId': tx.ledgerId,
+        if (tx.linkedLedgerIds.isNotEmpty)
+          'linkedLedgerIds': tx.linkedLedgerIds,
+        'occurredAt': EasyLedger.timestamp(_occurredAt),
+        'fromAccountId': _fromAccountId,
+        'toAccountId': _toAccountId,
+        'fromCurrency': _fromCur,
+        'toCurrency': _toCur,
+        'fromMoney': {'currency': _fromCur, 'amount': fromAmt},
+        'toMoney': {'currency': _toCur, 'amount': toAmt},
+        if (_feeMode != 'none')
+          'fee': {
+            'mode': _feeMode,
+            'money': {'currency': feeCur, 'amount': feeAmt},
+            'categoryId': _feeCategoryId,
+          }
+        else
+          'fee': {'mode': 'none'},
+        if (_noteCtrl.text.trim().isNotEmpty) 'note': _noteCtrl.text.trim(),
+      };
+      final pv = await ctrl.ledger.call('transactions.preview', payload);
+      final committed = await ctrl.ledger.call('transactions.commit', {
+        'operationId': EasyLedger.operationId(),
+        'previewId': pv['previewId'],
+        'expectedVersion': tx.version,
+      });
+      final saved = TransactionRecord.fromJson(committed);
+      await ctrl.refreshAll();
+      if (!mounted) return;
+      Navigator.of(context).pop(saved);
+    } catch (e) {
+      if (mounted) setState(() => _error = LedgerFormat.friendlyError(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ctrl = LedgerScope.of(context);
+    final lc = context.ledgerColors;
+    final cs = Theme.of(context).colorScheme;
+    final allCodes = ctrl.currencies.map((c) => c.code).toList();
+    if (!allCodes.contains(_fromCur) && allCodes.isNotEmpty) {
+      _fromCur = allCodes.first;
+    }
+    if (!allCodes.contains(_toCur) && allCodes.isNotEmpty) {
+      _toCur = allCodes.last;
+    }
+    if (!allCodes.contains(_feeCur)) _feeCur = _fromCur;
+    final expenseCats = (ctrl.categories?.items ?? const <CategoryNode>[])
+        .where((c) => c.kind == 'expense')
+        .toList();
+    if (!expenseCats.any((c) => c.id == _feeCategoryId)) {
+      _feeCategoryId = expenseCats.any((c) => c.id == 'cat_fee')
+          ? 'cat_fee'
+          : (expenseCats.firstOrNull?.id ?? 'cat_fee');
+    }
+    final sameWallet = _fromAccountId == _toAccountId;
+    final walletName = ctrl.accountDisplayName(_fromAccountId);
+
+    return AdaptiveFormScaffold(
+      title: sameWallet ? '编辑换汇记录' : '编辑外币转账',
+      body: ListView(
+        shrinkWrap: true,
+        padding: const EdgeInsets.all(18),
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: lc.surfaceSubtle,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.currency_exchange_rounded,
+                    size: 18, color: cs.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    sameWallet
+                        ? '$walletName · 账户内换汇'
+                        : '$walletName → ${ctrl.accountDisplayName(_toAccountId)}',
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: AnchoredDropdownField<String>(
+                  value: _fromCur,
+                  decoration: const InputDecoration(
+                    labelText: '卖出币种',
+                    isDense: true,
+                  ),
+                  options: [
+                    for (final code in allCodes)
+                      AnchoredOption(value: code, label: code),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) {
+                      setState(() {
+                        _fromCur = v;
+                        if (!_feeCurCustomized) _feeCur = v;
+                      });
+                    }
+                  },
+                ),
+              ),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 8),
+                child: Icon(Icons.arrow_forward_rounded, size: 18),
+              ),
+              Expanded(
+                child: AnchoredDropdownField<String>(
+                  value: _toCur,
+                  decoration: const InputDecoration(
+                    labelText: '买入币种',
+                    isDense: true,
+                  ),
+                  options: [
+                    for (final code in allCodes)
+                      AnchoredOption(value: code, label: code),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setState(() => _toCur = v);
+                  },
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: AmountTextField(
+                  controller: _fromCtrl,
+                  labelText: '卖出金额 ($_fromCur)',
+                  hintText: '0.00',
+                  maxDecimals: ctrl.currencyByCode(_fromCur)?.digits ?? 2,
+                  isDense: true,
+                  onChanged: (_) => setState(() {}),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: AmountTextField(
+                  controller: _toCtrl,
+                  labelText: '买入金额 ($_toCur)',
+                  hintText: '0.00',
+                  maxDecimals: ctrl.currencyByCode(_toCur)?.digits ?? 2,
+                  isDense: true,
+                  onChanged: (_) => setState(() {}),
+                ),
+              ),
+            ],
+          ),
+          if (_impliedRateLabel(_fromCtrl.text, _toCtrl.text, _fromCur, _toCur) !=
+              null) ...[
+            const SizedBox(height: 6),
+            Text(
+              _impliedRateLabel(_fromCtrl.text, _toCtrl.text, _fromCur, _toCur)!,
+              style: TextStyle(
+                fontSize: 12,
+                color: cs.primary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          const Text(
+            '手续费（可选）',
+            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              ChoiceChip(
+                label: const Text('无手续费'),
+                selected: _feeMode == 'none',
+                visualDensity: VisualDensity.compact,
+                onSelected: (_) => setState(() => _feeMode = 'none'),
+              ),
+              ChoiceChip(
+                label: const Text('内扣'),
+                selected: _feeMode == 'included',
+                visualDensity: VisualDensity.compact,
+                onSelected: (_) => setState(() => _feeMode = 'included'),
+              ),
+              ChoiceChip(
+                label: const Text('额外收取'),
+                selected: _feeMode == 'additional',
+                visualDensity: VisualDensity.compact,
+                onSelected: (_) => setState(() => _feeMode = 'additional'),
+              ),
+            ],
+          ),
+          if (_feeMode != 'none') ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                SizedBox(
+                  width: 104,
+                  child: AnchoredDropdownField<String>(
+                    value: _feeCur,
+                    decoration: const InputDecoration(
+                      labelText: '币种',
+                      isDense: true,
+                    ),
+                    options: [
+                      for (final code in allCodes)
+                        AnchoredOption(value: code, label: code),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) {
+                        setState(() {
+                          _feeCur = v;
+                          _feeCurCustomized = true;
+                        });
+                      }
+                    },
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: AmountTextField(
+                    controller: _feeCtrl,
+                    labelText: '手续费 ($_feeCur)',
+                    hintText: '0.00',
+                    maxDecimals: ctrl.currencyByCode(_feeCur)?.digits ?? 2,
+                    isDense: true,
+                  ),
+                ),
+              ],
+            ),
+            if (expenseCats.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              AnchoredDropdownField<String>(
+                value: _feeCategoryId,
+                decoration: const InputDecoration(
+                  labelText: '手续费分类',
+                  isDense: true,
+                ),
+                options: [
+                  for (final c in expenseCats)
+                    AnchoredOption(value: c.id, label: c.name),
+                ],
+                onChanged: (v) {
+                  if (v != null) setState(() => _feeCategoryId = v);
+                },
+              ),
+            ],
+          ],
+          const SizedBox(height: 12),
+          InkWell(
+            onTap: _pickDateTime,
+            borderRadius: BorderRadius.circular(10),
+            child: InputDecorator(
+              decoration: const InputDecoration(
+                labelText: '换汇时间',
+                isDense: true,
+                suffixIcon: Icon(Icons.edit_calendar_rounded, size: 17),
+              ),
+              child: Text(
+                '${LedgerFormat.dateYmd(_occurredAt)} ${LedgerFormat.shortTime(EasyLedger.timestamp(_occurredAt))}',
+                style: const TextStyle(fontSize: 13),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _noteCtrl,
+            decoration: const InputDecoration(
+              labelText: '备注',
+              isDense: true,
+            ),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 10),
+            Text(_error!, style: TextStyle(fontSize: 12.5, color: lc.expense)),
+          ],
+        ],
+      ),
+      actions: [
+        OutlinedButton(
+          onPressed: _busy ? null : () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: _busy ? null : _save,
+          child: Text(_busy ? '保存中...' : '保存更新'),
         ),
       ],
     );

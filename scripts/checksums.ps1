@@ -1,4 +1,4 @@
-#Requires -Version 7.2
+#Requires -Version 5.1
 param([Parameter(Mandatory)][string]$Output)
 $ErrorActionPreference='Stop'
 $files=Get-ChildItem -LiteralPath $Output -File | Where-Object Name -In 'EasyLedger-Portable.zip','EasyLedger-Setup.exe','EasyLedger.apk','EasyLedger-Windows.cer' | Sort-Object Name

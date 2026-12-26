@@ -1,5 +1,6 @@
-#Requires -Version 7.2
+#Requires -Version 5.1
 param([Parameter(Mandatory)][string]$Stage,[Parameter(Mandatory)][string]$Output)
+Add-Type -AssemblyName System.IO.Compression.FileSystem
 $ErrorActionPreference='Stop'
 $keys="$env:LOCALAPPDATA\EasyLedger\signing"
 $bin="$env:ANDROID_HOME\build-tools\36.0.0"

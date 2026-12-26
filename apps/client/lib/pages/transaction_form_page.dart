@@ -50,6 +50,7 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
   String? _toAccountId;
   String? _accountId; // for adjustment
   String? _paymentChannelId; // optional; null => 账户直付（默认）
+  bool _showAllExpenseAccounts = false;
   String? _categoryId;
   String _ledgerId = 'ledger_daily';
   final Set<String> _linkedLedgerIds = {};
@@ -239,15 +240,17 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
     final cats = ctrl.categories?.items ?? const <CategoryNode>[];
 
     if (_type == 'expense') {
+      final baseWallets = _isPendingMode ? regularWallets : wallets;
+      final visibleWallets = _filteredExpenseWallets(ctrl, baseWallets);
       if (!preserveExisting) {
-        _fromAccountId ??= _isPendingMode
-            ? regularWallets.firstOrNull?.accountId
-            : wallets.firstOrNull?.accountId;
+        _fromAccountId ??= visibleWallets.firstOrNull?.accountId ??
+            baseWallets.firstOrNull?.accountId;
       }
       if (_isPendingMode &&
           (_fromAccountId == null ||
               (ctrl.walletByAccountId(_fromAccountId)?.prepaid ?? false))) {
-        _fromAccountId = regularWallets.firstOrNull?.accountId;
+        _fromAccountId = visibleWallets.firstOrNull?.accountId ??
+            regularWallets.firstOrNull?.accountId;
       }
       if (!preserveExisting || _categoryId == null) {
         _categoryId ??= cats
@@ -257,6 +260,14 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
                 c.id != 'cat_fee')
             .firstOrNull
             ?.id;
+      }
+      // After resolving initial category, ensure default expense wallet is visible under it.
+      if (!preserveExisting && _fromAccountId != null) {
+        final afterVisible = _filteredExpenseWallets(ctrl, baseWallets);
+        if (afterVisible.isNotEmpty &&
+            !afterVisible.any((w) => w.accountId == _fromAccountId)) {
+          _fromAccountId = afterVisible.first.accountId;
+        }
       }
     } else if (_type == 'income') {
       if (!preserveExisting) {
@@ -908,50 +919,87 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
     String? current,
     ValueChanged<String?> onPicked, {
     bool allowNone = false,
+    List<WalletItem>? allList,
+    bool showAllToggle = false,
   }) async {
+    bool localShowAll = _showAllExpenseAccounts;
     final chosen = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          children: [
-            const Padding(
-              padding: EdgeInsets.only(bottom: 10),
-              child: Text(
-                '选择账户',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-              ),
-            ),
-            if (allowNone)
-              ListTile(
-                leading: const Icon(Icons.do_not_disturb_alt_rounded),
-                title: const Text('不关联账户'),
-                subtitle: const Text('仅计入收支统计，不影响任何钱包余额'),
-                trailing: current == null
-                    ? Icon(Icons.check_rounded,
-                        color: Theme.of(context).colorScheme.primary)
-                    : null,
-                onTap: () => Navigator.of(ctx).pop(_kNoAccount),
-              ),
-            for (final w in list)
-              ListTile(
-                leading: Icon(LedgerIcons.forWallet(w.icon, w.type)),
-                title: Text(w.name),
-                subtitle: Text(
-                  w.prepaid
-                      ? '不可提现预付 · 余额 ${LedgerFormat.money(w.balance.amount)}'
-                      : '可用 ${LedgerFormat.money(w.availableBalance.amount)} · 账户余额 ${LedgerFormat.money(w.balance.amount)}',
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) {
+          final visible = (showAllToggle && localShowAll && allList != null)
+              ? allList
+              : list;
+          final hiddenCount = (allList != null && allList.length > list.length)
+              ? allList.length - list.length
+              : 0;
+          return SafeArea(
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          '选择账户',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      if (showAllToggle && (hiddenCount > 0 || localShowAll))
+                        TextButton(
+                          key: const Key('mobile_show_all_accounts_toggle'),
+                          onPressed: () {
+                            setSheet(() => localShowAll = !localShowAll);
+                            setState(
+                              () => _showAllExpenseAccounts = localShowAll,
+                            );
+                          },
+                          child: Text(
+                            localShowAll
+                                ? '仅看当前分类'
+                                : '显示全部账户 (+$hiddenCount)',
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
-                trailing: w.accountId == current
-                    ? Icon(Icons.check_rounded,
-                        color: Theme.of(context).colorScheme.primary)
-                    : null,
-                onTap: () => Navigator.of(ctx).pop(w.accountId),
-              ),
-          ],
-        ),
+                if (allowNone)
+                  ListTile(
+                    leading: const Icon(Icons.do_not_disturb_alt_rounded),
+                    title: const Text('不关联账户'),
+                    subtitle: const Text('仅计入收支统计，不影响任何钱包余额'),
+                    trailing: current == null
+                        ? Icon(Icons.check_rounded,
+                            color: Theme.of(context).colorScheme.primary)
+                        : null,
+                    onTap: () => Navigator.of(ctx).pop(_kNoAccount),
+                  ),
+                for (final w in visible)
+                  ListTile(
+                    leading: Icon(LedgerIcons.forWallet(w.icon, w.type)),
+                    title: Text(w.name),
+                    subtitle: Text(
+                      w.prepaid
+                          ? '不可提现预付 · 余额 ${LedgerFormat.money(w.balance.amount)}'
+                          : '可用 ${LedgerFormat.money(w.availableBalance.amount)} · 账户余额 ${LedgerFormat.money(w.balance.amount)}',
+                    ),
+                    trailing: w.accountId == current
+                        ? Icon(Icons.check_rounded,
+                            color: Theme.of(context).colorScheme.primary)
+                        : null,
+                    onTap: () => Navigator.of(ctx).pop(w.accountId),
+                  ),
+              ],
+            ),
+          );
+        },
       ),
     );
     if (chosen != null && mounted) {
@@ -1548,7 +1596,10 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
                           selectedCategoryId: _categoryId,
                           preferredColumns: 5,
                           onSelected: (catId) {
-                            setState(() => _categoryId = catId);
+                            setState(() {
+                              _categoryId = catId;
+                              _ensureSelectedExpenseAccountVisible(ctrl);
+                            });
                             _markDirty();
                           },
                         ),
@@ -1727,7 +1778,10 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
                     selectedCategoryId: _categoryId,
                     preferredColumns: 4,
                     onSelected: (catId) {
-                      setState(() => _categoryId = catId);
+                      setState(() {
+                        _categoryId = catId;
+                        _ensureSelectedExpenseAccountVisible(ctrl);
+                      });
                       _markDirty();
                     },
                   ),
@@ -1775,11 +1829,21 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
                               label: ctrl.accountDisplayName(activeAccountId),
                               onTap: _isEditingSettled
                                   ? null
-                                  : () => _pickMobileAccount(
-                                        _filteredWalletsForChannel(
-                                          ctrl,
-                                          activeWalletList,
-                                        ),
+                                  : () {
+                                      final chFiltered =
+                                          _filteredWalletsForChannel(
+                                        ctrl,
+                                        activeWalletList,
+                                      );
+                                      final visible = _type == 'expense'
+                                          ? _filteredExpenseWallets(
+                                              ctrl,
+                                              activeWalletList,
+                                              ignoreShowAll: true,
+                                            )
+                                          : chFiltered;
+                                      _pickMobileAccount(
+                                        visible,
                                         activeAccountId,
                                         (id) => setState(() {
                                           if (_type == 'income') {
@@ -1790,7 +1854,12 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
                                           _syncSettlePocketDefault(ctrl);
                                         }),
                                         allowNone: !_isPendingMode,
-                                      ),
+                                        allList: _type == 'expense'
+                                            ? chFiltered
+                                            : null,
+                                        showAllToggle: _type == 'expense',
+                                      );
+                                    },
                             ),
                             const SizedBox(width: 6),
                             _miniPill(
@@ -1878,9 +1947,10 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
                                 child: Text(
                                   _pendingUnpriced
                                       ? '暂不折算（待实扣确认）'
-                                      : (_cachedQuote != null
-                                          ? '参考汇率 ${_cachedQuote!.rate} (${_cachedQuote!.date})'
-                                          : '暂无参考汇率'),
+                                      : (_liveForeignEstimateText(ctrl) ??
+                                          (_cachedQuote != null
+                                              ? '参考汇率 ${_cachedQuote!.rate} (${_cachedQuote!.date})'
+                                              : '暂无参考汇率')),
                                   style: TextStyle(
                                       fontSize: 11.5, color: lc.prepaid),
                                   overflow: TextOverflow.ellipsis,
@@ -2458,6 +2528,18 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
               },
             ),
           if (!_pendingUnpriced) ...[
+            if (_liveForeignEstimateText(ctrl) != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                _liveForeignEstimateText(ctrl)!,
+                key: const Key('tx_foreign_live_estimate'),
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: cs.primary,
+                ),
+              ),
+            ],
             const SizedBox(height: 8),
             AmountTextField(
               controller: _cnyOverrideCtrl,
@@ -2518,6 +2600,29 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
     );
   }
 
+  String? _liveForeignEstimateText(LedgerController ctrl) {
+    if (!_isForeign || _pendingUnpriced) return null;
+    if (_cnyOverrideCtrl.text.trim().isNotEmpty) return null;
+    final amtText = _amountCtrl.text.trim();
+    final amt = double.tryParse(amtText);
+    if (amt == null || amt <= 0) return null;
+    final rateStr = _rateCtrl.text.trim().isNotEmpty
+        ? _rateCtrl.text.trim()
+        : (_cachedQuote?.rate ?? '');
+    final rate = double.tryParse(rateStr);
+    if (rate == null || rate <= 0) return null;
+    final digits = ctrl.currencyByCode(_currencyCode)?.digits ??
+        LedgerFormat.defaultDigits(_currencyCode);
+    final origFmt = LedgerFormat.money(
+      amtText,
+      currency: _currencyCode,
+      digits: digits,
+    );
+    final cnyFmt = LedgerFormat.money((amt * rate).toStringAsFixed(2));
+    final verb = _type == 'income' ? '收入' : '支出';
+    return '本次$verb：$origFmt（按汇率折合 ≈ $cnyFmt）';
+  }
+
   List<WalletItem> _filteredWalletsForChannel(
     LedgerController ctrl,
     List<WalletItem> base,
@@ -2528,6 +2633,40 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
       candidates: base,
     );
     return bound.isNotEmpty ? bound : base;
+  }
+
+  List<WalletItem> _filteredExpenseWallets(
+    LedgerController ctrl,
+    List<WalletItem> base, {
+    bool ignoreShowAll = false,
+  }) {
+    final channelList = _filteredWalletsForChannel(ctrl, base);
+    if (!ignoreShowAll && _showAllExpenseAccounts) return channelList;
+    final ancestors = ctrl.categoryAncestorChain(_categoryId);
+    final editOrigAcct =
+        _isEditing ? widget.editingTransaction?.fromAccountId : null;
+    return channelList
+        .where(
+          (w) =>
+              w.matchesExpenseCategory(ancestors) ||
+              (editOrigAcct != null && w.accountId == editOrigAcct),
+        )
+        .toList();
+  }
+
+  void _ensureSelectedExpenseAccountVisible(LedgerController ctrl) {
+    if (_type != 'expense' || _showAllExpenseAccounts || _fromAccountId == null) {
+      return;
+    }
+    final wallets = ctrl.wallets?.items ?? const <WalletItem>[];
+    final base = _isPendingMode
+        ? wallets.where((w) => !w.prepaid).toList()
+        : wallets;
+    final visible = _filteredExpenseWallets(ctrl, base);
+    if (!visible.any((w) => w.accountId == _fromAccountId)) {
+      _fromAccountId = visible.firstOrNull?.accountId;
+      _syncSettlePocketDefault(ctrl);
+    }
   }
 
   void _autoSelectTopupCurrency(LedgerController ctrl) {
@@ -2690,8 +2829,13 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
     final ctrl = LedgerScope.of(context);
     if (_type == 'expense') {
       final base = _isPendingMode ? regularWallets : wallets;
-      final list = _filteredWalletsForChannel(ctrl, base);
+      final channelList = _filteredWalletsForChannel(ctrl, base);
+      final strictVisible =
+          _filteredExpenseWallets(ctrl, base, ignoreShowAll: true);
+      final hiddenCount = channelList.length - strictVisible.length;
+      final list = _showAllExpenseAccounts ? channelList : strictVisible;
       return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _paymentChannelDropdown(ctrl, base),
           _accountDropdown(
@@ -2709,6 +2853,38 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
               _markDirty();
             },
           ),
+          if (!_isEditingSettled && (hiddenCount > 0 || _showAllExpenseAccounts))
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                key: const Key('tx_show_all_accounts_toggle'),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                ),
+                onPressed: () {
+                  setState(() {
+                    _showAllExpenseAccounts = !_showAllExpenseAccounts;
+                    if (!_showAllExpenseAccounts) {
+                      _ensureSelectedExpenseAccountVisible(ctrl);
+                    }
+                  });
+                },
+                icon: Icon(
+                  _showAllExpenseAccounts
+                      ? Icons.filter_alt_outlined
+                      : Icons.visibility_outlined,
+                  size: 15,
+                ),
+                label: Text(
+                  _showAllExpenseAccounts
+                      ? '恢复按分类筛选账户'
+                      : '显示全部账户（已按分类隐藏 $hiddenCount 个）',
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
+            ),
         ],
       );
     }
@@ -3110,6 +3286,34 @@ class _PreviewSummaryCard extends StatelessWidget {
                       ch.delta.amount,
                       showPlus: true,
                       color: ch.delta.isPositive ? lc.income : lc.expense,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 14,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            for (final pch in preview.pocketChanges)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 5),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${ctrl.walletById(pch.walletId)?.name ?? '钱包'} · ${pch.currency}',
+                        style: const TextStyle(fontSize: 13.5),
+                      ),
+                    ),
+                    MoneyText(
+                      pch.delta.amount,
+                      currency: pch.currency,
+                      digits: ctrl.currencyByCode(pch.currency)?.digits ??
+                          LedgerFormat.defaultDigits(pch.currency),
+                      customSymbol:
+                          LedgerFormat.currencySymbol(pch.currency).trim(),
+                      showPlus: true,
+                      color: pch.delta.isPositive ? lc.income : lc.expense,
                       style: const TextStyle(
                         fontWeight: FontWeight.w700,
                         fontSize: 14,

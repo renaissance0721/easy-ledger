@@ -10,6 +10,7 @@ import 'app_toast.dart';
 import 'money_text.dart';
 import 'refund_dialog.dart';
 import 'state_views.dart';
+import 'wallet_v05_modals.dart';
 
 /// Full-screen detail page wrapper for Android / narrow screens.
 class TransactionDetailPage extends StatefulWidget {
@@ -133,11 +134,13 @@ class TransactionDetailPaneState extends State<TransactionDetailPane> {
   Future<void> _handleEdit() async {
     final tx = _tx;
     if (tx == null) return;
-    final saved = await Navigator.of(context).push<TransactionRecord>(
-      MaterialPageRoute(
-        builder: (_) => TransactionFormPage(editingTransaction: tx),
-      ),
-    );
+    final saved = tx.isFxTransfer
+        ? await FxExchangeModal.show(context, editing: tx)
+        : await Navigator.of(context).push<TransactionRecord>(
+            MaterialPageRoute(
+              builder: (_) => TransactionFormPage(editingTransaction: tx),
+            ),
+          );
     if (saved != null && mounted) {
       await _load();
       widget.onMutated?.call();
@@ -539,7 +542,9 @@ class TransactionDetailPaneState extends State<TransactionDetailPane> {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     TagBadge(
-                      text: LedgerFormat.txTypeLabel(tx.type),
+                      text: tx.isSameWalletExchange
+                          ? '换汇'
+                          : LedgerFormat.txTypeLabel(tx.type),
                       color: cs.primary,
                     ),
                     TagBadge(
@@ -576,38 +581,129 @@ class TransactionDetailPaneState extends State<TransactionDetailPane> {
                   ),
                 ),
                 const SizedBox(height: 6),
-                Wrap(
-                  spacing: 10,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    MoneyText(
-                      tx.principal.amount,
-                      currency: tx.principal.currency,
-                      shrinkDecimals: true,
-                      style: const TextStyle(
-                        fontSize: 30,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    if (tx.originalMoney != null &&
-                        tx.originalMoney!.currency != 'CNY')
-                      TagBadge(
-                        text:
-                            '原币 ${LedgerFormat.originalMoney(tx.originalMoney!, info: ctrl.currencyByCode(tx.originalMoney!.currency))}',
-                        color: lc.prepaid,
-                        background: lc.prepaidContainer,
-                      ),
-                    if (tx.feeAmount.isPositive)
-                      Text(
-                        '含手续费 ${LedgerFormat.money(tx.feeAmount.amount)}',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: lc.warning,
-                          fontWeight: FontWeight.w600,
+                if (tx.isFxTransfer) ...[
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      MoneyText(
+                        '-${tx.fromMoney!.amount}',
+                        currency: tx.fromMoney!.currency,
+                        digits: ctrl.currencyByCode(tx.fromMoney!.currency)?.digits,
+                        customSymbol: tx.fromMoney!.currency == 'CNY'
+                            ? null
+                            : LedgerFormat.currencySymbol(tx.fromMoney!.currency)
+                                .trim(),
+                        color: lc.expense,
+                        style: const TextStyle(
+                          fontSize: 26,
+                          fontWeight: FontWeight.w800,
                         ),
                       ),
+                      const Icon(Icons.arrow_forward_rounded, size: 22),
+                      MoneyText(
+                        tx.toMoney!.amount,
+                        currency: tx.toMoney!.currency,
+                        digits: ctrl.currencyByCode(tx.toMoney!.currency)?.digits,
+                        customSymbol: tx.toMoney!.currency == 'CNY'
+                            ? null
+                            : LedgerFormat.currencySymbol(tx.toMoney!.currency)
+                                .trim(),
+                        showPlus: true,
+                        color: lc.income,
+                        style: const TextStyle(
+                          fontSize: 26,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (tx.feeAmount.isPositive) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      tx.feeOriginalMoney != null &&
+                              tx.feeOriginalMoney!.currency != 'CNY'
+                          ? '手续费（${tx.feeMode == 'included' ? '内扣' : '额外收取'}）：${LedgerFormat.money(tx.feeOriginalMoney!.amount, currency: tx.feeOriginalMoney!.currency, digits: ctrl.currencyByCode(tx.feeOriginalMoney!.currency)?.digits)}（折合 ${LedgerFormat.money(tx.feeAmount.amount)}）'
+                          : '含手续费 ${LedgerFormat.money(tx.feeAmount.amount)}',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: lc.warning,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ],
-                ),
+                ] else if (tx.isForeignDirectSettle) ...[
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      MoneyText(
+                        tx.originalMoney!.amount,
+                        currency: tx.originalMoney!.currency,
+                        digits: ctrl
+                            .currencyByCode(tx.originalMoney!.currency)
+                            ?.digits,
+                        customSymbol: LedgerFormat.currencySymbol(
+                          tx.originalMoney!.currency,
+                        ).trim(),
+                        shrinkDecimals: true,
+                        style: const TextStyle(
+                          fontSize: 30,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      TagBadge(
+                        text:
+                            '折合 ${tx.fx?.source == 'actual' ? '' : '≈ '}${LedgerFormat.money(tx.principal.amount)}',
+                        color: cs.primary,
+                        background: cs.primary.withValues(alpha: 0.1),
+                      ),
+                      if (tx.feeAmount.isPositive)
+                        Text(
+                          '含手续费 ${LedgerFormat.money(tx.feeAmount.amount)}',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: lc.warning,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                    ],
+                  ),
+                ] else
+                  Wrap(
+                    spacing: 10,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      MoneyText(
+                        tx.principal.amount,
+                        currency: tx.principal.currency,
+                        shrinkDecimals: true,
+                        style: const TextStyle(
+                          fontSize: 30,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      if (tx.originalMoney != null &&
+                          tx.originalMoney!.currency != 'CNY')
+                        TagBadge(
+                          text:
+                              '原币 ${LedgerFormat.originalMoney(tx.originalMoney!, info: ctrl.currencyByCode(tx.originalMoney!.currency))}',
+                          color: lc.prepaid,
+                          background: lc.prepaidContainer,
+                        ),
+                      if (tx.feeAmount.isPositive)
+                        Text(
+                          '含手续费 ${LedgerFormat.money(tx.feeAmount.amount)}',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: lc.warning,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                    ],
+                  ),
                 if (tx.fx != null) ...[
                   const SizedBox(height: 6),
                   Text(
@@ -778,7 +874,10 @@ class TransactionDetailPaneState extends State<TransactionDetailPane> {
                         leading: Icon(Icons.replay_rounded,
                             size: 18, color: lc.refund),
                         title: Text(
-                          '退回 ${ctrl.accountDisplayName(r.toAccountId)} · ${LedgerFormat.money(r.received.amount)}',
+                          r.originalMoney != null &&
+                                  r.originalMoney!.currency != 'CNY'
+                              ? '退回 ${ctrl.accountDisplayName(r.toAccountId)} · ${LedgerFormat.money(r.originalMoney!.amount, currency: r.originalMoney!.currency, digits: ctrl.currencyByCode(r.originalMoney!.currency)?.digits)}（≈ ${LedgerFormat.money(r.received.amount)}）'
+                              : '退回 ${ctrl.accountDisplayName(r.toAccountId)} · ${LedgerFormat.money(r.received.amount)}',
                           style: const TextStyle(
                             fontSize: 13.5,
                             fontWeight: FontWeight.w600,

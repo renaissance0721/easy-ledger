@@ -21,7 +21,7 @@ VIAddVersionKey "FileVersion" "${VERSION}"
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "SimpChinese"
-!uninstfinalize '"${PWSH}" -NoProfile -File "${SIGNER}" -File "%1"' = 0
+!uninstfinalize '"${PWSH}" -NoProfile -ExecutionPolicy Bypass -File "${SIGNER}" -File "%1"' = 0
 Function .onInit
   ${IfNot} ${RunningX64}
     MessageBox MB_ICONSTOP "请使用 64 位 Windows。"

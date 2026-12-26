@@ -1,4 +1,4 @@
-#Requires -Version 7.2
+#Requires -Version 5.1
 param([Parameter(Mandatory)][string]$File,[switch]$VerifyOnly)
 $ErrorActionPreference='Stop'
 $path=(Resolve-Path -LiteralPath $File).Path
@@ -18,7 +18,8 @@ if($signature.SignerCertificate.Thumbprint -ne $pin.Thumbprint -or $signature.St
 $tools="$env:LOCALAPPDATA\EasyLedger\toolchains"
 $verifier="$tools\osslsigncode\osslsigncode-2.16-windows-amd64\osslsigncode.exe"
 $publicPem="$tools\easyledger-public.pem"
-$pin.ExportCertificatePem() | Set-Content -LiteralPath $publicPem -Encoding ascii
+$pem = "-----BEGIN CERTIFICATE-----`r`n" + [Convert]::ToBase64String($pin.RawData, [Base64FormattingOptions]::InsertLineBreaks) + "`r`n-----END CERTIFICATE-----"
+$pem | Set-Content -LiteralPath $publicPem -Encoding ascii
 $report=& $verifier verify -CAfile $publicPem -in $path
 if ($LASTEXITCODE -or !($report -match '^Signature verification: ok')) {
     throw "Authenticode verification failed for $path"

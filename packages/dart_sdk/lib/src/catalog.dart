@@ -26,12 +26,15 @@ Json walletTypes() => {
 const _walletQuery = r'''
  SELECT w.*,a.id AS account,a.opening,a.since_day,
  EXISTS(SELECT 1 FROM wallet_entries WHERE account=a.id) OR
+ EXISTS(SELECT 1 FROM wallet_pocket_entries WHERE wallet=w.id) OR
  EXISTS(SELECT 1 FROM pending WHERE account=a.id) OR
  EXISTS(SELECT 1 FROM schedules WHERE source=a.id OR destination=a.id) OR
  EXISTS(SELECT 1 FROM schedule_occurrences WHERE state IN ('scheduled','reminder','pending')
    AND a.id IN (json_extract(draft,'$.fromAccountId'),json_extract(draft,'$.toAccountId'))) AS locked,
  (SELECT COUNT(*) FROM schedules WHERE source=a.id OR destination=a.id) AS plans,
- (SELECT COUNT(*) FROM wallet_entries WHERE account=a.id) AS tx_count,
+ ((SELECT COUNT(*) FROM wallet_entries WHERE account=a.id) +
+  (SELECT COUNT(DISTINCT pe.tx) FROM wallet_pocket_entries pe
+    WHERE pe.wallet=w.id AND NOT EXISTS(SELECT 1 FROM wallet_entries we WHERE we.tx=pe.tx AND we.account=a.id))) AS tx_count,
  (SELECT COUNT(*) FROM pending WHERE account=a.id) AS pending_all,
  COALESCE(h.amount,0) AS held, COALESCE(h.n,0) AS holds, COALESCE(h.missing,0) AS missing,
  a.opening+COALESCE((SELECT SUM(e.delta) FROM wallet_entries e JOIN transactions t ON e.tx=t.id WHERE e.account=a.id AND t.deleted=0),0) AS balance
@@ -208,7 +211,7 @@ extension _Catalog on _Store {
 
   Json walletList(Json p) {
     final all = rows(
-      r"$_walletQuery WHERE w.deleted=0 ORDER BY COALESCE(CAST(json_extract(w.meta,'$.sortOrder') AS INTEGER), 1000000 + w.rowid) ASC, w.rowid ASC"
+      r"$_walletQuery WHERE w.deleted=0 ORDER BY w.prepaid ASC, COALESCE(CAST(json_extract(w.meta,'$.sortOrder') AS INTEGER), 1000000 + w.rowid) ASC, w.rowid ASC"
           .replaceFirst(r'$_walletQuery', _walletQuery),
     );
     final pockets = _loadWalletPockets(all.map((w) => w['id'] as String));
@@ -391,7 +394,7 @@ extension _Catalog on _Store {
       _invalid('ids', '请提供钱包顺序列表');
     }
     final existing = rows(
-      r"SELECT id,meta FROM wallets WHERE deleted=0 ORDER BY COALESCE(CAST(json_extract(meta,'$.sortOrder') AS INTEGER), 1000000 + rowid) ASC, rowid ASC",
+      r"SELECT id,meta FROM wallets WHERE deleted=0 ORDER BY prepaid ASC, COALESCE(CAST(json_extract(meta,'$.sortOrder') AS INTEGER), 1000000 + rowid) ASC, rowid ASC",
     );
     final byId = {for (final r in existing) r['id'] as String: r};
     final ordered = <String>[];
@@ -663,12 +666,48 @@ extension _Catalog on _Store {
         balanceExpires = trimmed;
       }
     }
+    List<String> boundCategoryIds = const [];
+    if (p.containsKey('boundCategoryIds')) {
+      final rawBound = p['boundCategoryIds'];
+      if (rawBound != null && rawBound is! List) {
+        _invalid('boundCategoryIds', '绑定分类格式无效');
+      }
+      final cleaned = <String>[];
+      for (final item in (rawBound as List? ?? const [])) {
+        final cid = item.toString().trim();
+        if (cid.isEmpty || cleaned.contains(cid)) continue;
+        final cRow = rows('SELECT kind FROM categories WHERE id=?', [cid]);
+        if (cRow.isEmpty || cRow.single['kind'] != 'expense') {
+          _invalid('boundCategoryIds', '钱包仅支持绑定有效的支出分类');
+        }
+        cleaned.add(cid);
+      }
+      boundCategoryIds = cleaned;
+    } else if (!create && prev['boundCategoryIds'] is List) {
+      boundCategoryIds = [
+        for (final item in prev['boundCategoryIds'] as List)
+          if (item.toString().trim().isNotEmpty) item.toString().trim(),
+      ];
+    }
+    int? resolvedSortOrder = data['sortOrder'] is int
+        ? data['sortOrder'] as int
+        : null;
+    if (create && resolvedSortOrder == null) {
+      final maxRow = one(
+        r"SELECT MAX(CAST(json_extract(meta,'$.sortOrder') AS INTEGER)) AS m FROM wallets WHERE deleted=0 AND prepaid=?",
+        [prepaid ? 1 : 0],
+      );
+      if (maxRow['m'] != null) {
+        resolvedSortOrder = (maxRow['m'] as num).toInt() + 1;
+      }
+    }
     final meta = jsonEncode({
       'type': type,
       'withdrawable': !prepaid,
       'currency': 'CNY',
-      if (data['sortOrder'] is int) 'sortOrder': data['sortOrder'],
+      'sortOrder': ?resolvedSortOrder,
       if (data['hideCny'] == true) 'hideCny': true,
+      if (boundCategoryIds.isNotEmpty) 'boundCategoryIds': boundCategoryIds,
       'balanceExpires': ?balanceExpires,
       for (final k in [
         'institution',
@@ -769,6 +808,7 @@ extension _Catalog on _Store {
       'kind': 'purgeWallet',
       'wallet': one('SELECT * FROM wallets WHERE id=?', [id]),
       'accounts': rows('SELECT * FROM accounts WHERE wallet=?', [id]),
+      'pockets': rows('SELECT * FROM wallet_pockets WHERE wallet=?', [id]),
     };
     db.execute('DELETE FROM accounts WHERE wallet=?', [id]);
     db.execute('DELETE FROM wallets WHERE id=?', [id]);
@@ -998,6 +1038,22 @@ extension _Catalog on _Store {
       _fail('DEPENDENT_RECORDS', '该分类已有子分类或关联记录，无法移除');
     }
     db.execute('DELETE FROM categories WHERE id=?', [id]);
+    for (final w in rows('SELECT id,meta FROM wallets')) {
+      final meta = _decode(w['meta']);
+      final bound = meta['boundCategoryIds'];
+      if (bound is List && bound.contains(id)) {
+        final next = bound.where((e) => e != id).toList();
+        if (next.isEmpty) {
+          meta.remove('boundCategoryIds');
+        } else {
+          meta['boundCategoryIds'] = next;
+        }
+        db.execute('UPDATE wallets SET meta=?,version=version+1 WHERE id=?', [
+          jsonEncode(meta),
+          w['id'],
+        ]);
+      }
+    }
     return {'id': id, 'removed': true};
   }
 

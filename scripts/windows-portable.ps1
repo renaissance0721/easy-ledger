@@ -40,7 +40,7 @@ foreach($p in $cfg.packages){
  if($p.name -eq "flutter_tools"){$p.rootUri=([uri]"$copy\").AbsoluteUri}
  elseif($p.rootUri.StartsWith('../')){$p.rootUri=([uri]([IO.Path]::GetFullPath((Join-Path "$source\.dart_tool" $p.rootUri))+'\')).AbsoluteUri}
 }
-$cfg|ConvertTo-Json -Depth 10|Set-Content "$copy\package_config.json" -Encoding utf8NoBOM
+[IO.File]::WriteAllText("$copy\package_config.json", ($cfg | ConvertTo-Json -Depth 10), [Text.UTF8Encoding]::new($false))
 $dartDefinesValue = @(
   [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("APP_VERSION=$version")),
   [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("APP_BUILD=$number"))
@@ -50,7 +50,7 @@ $encodedDartDefines = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("
 if($LASTEXITCODE){throw 'Flutter assemble failed'}
 $rc=(Get-Content "$runner\Runner.rc" -Raw).Replace('#include "winres.h"','#include <windows.h>').Replace('"easy_ledger_client"','"Easy Ledger"').Replace('"easy_ledger_client.exe"','"EasyLedger.exe"')
 $rc='#define FLUTTER_VERSION "'+$version+'"'+[Environment]::NewLine+$rc+[Environment]::NewLine+'1 24 "runner.exe.manifest"'
-Set-Content -LiteralPath "$out\runner.rc" -Value $rc -Encoding utf8NoBOM
+[IO.File]::WriteAllText("$out\runner.rc", $rc, [Text.UTF8Encoding]::new($false))
 Push-Location $runner
 try {
 & "$llvm\windres.exe" "-DFLUTTER_VERSION_MAJOR=$major" "-DFLUTTER_VERSION_MINOR=$minor" "-DFLUTTER_VERSION_PATCH=$patch" "-DFLUTTER_VERSION_BUILD=$number" "-I$runner" '-O' coff "$out\runner.rc" "$out\runner.o"

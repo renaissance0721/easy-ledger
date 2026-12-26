@@ -114,9 +114,16 @@ class _RefundDialogState extends State<RefundDialog> {
       if (!mounted) return;
       setState(() {
         _ctx = ctx;
-        _toAccountId = ctx.defaultAccountId;
-        if (_principalCtrl.text.isEmpty && !ctx.remainingPrincipal.isZero) {
-          _principalCtrl.text = ctx.remainingPrincipal.amount;
+        _toAccountId =
+            ctx.defaultAccountId.isEmpty ? null : ctx.defaultAccountId;
+        if (_principalCtrl.text.isEmpty) {
+          if (ctx.isForeignPocket &&
+              ctx.remainingOriginalPrincipal != null &&
+              !ctx.remainingOriginalPrincipal!.isZero) {
+            _principalCtrl.text = ctx.remainingOriginalPrincipal!.amount;
+          } else if (!ctx.remainingPrincipal.isZero) {
+            _principalCtrl.text = ctx.remainingPrincipal.amount;
+          }
         }
         _loadingCtx = false;
       });
@@ -157,10 +164,17 @@ class _RefundDialogState extends State<RefundDialog> {
     });
 
     try {
+      final isForeign = _ctx?.isForeignPocket == true;
       final args = <String, dynamic>{
         'originalId': widget.original.id,
         'occurredAt': EasyLedger.timestamp(_occurredAt),
-        if (pText.isNotEmpty) 'principal': {'amount': pText, 'currency': 'CNY'},
+        if (pText.isNotEmpty && isForeign)
+          'originalMoney': {
+            'amount': pText,
+            'currency': _ctx!.originalCurrency!,
+          }
+        else if (pText.isNotEmpty)
+          'principal': {'amount': pText, 'currency': 'CNY'},
         if (fText.isNotEmpty) 'refundFee': {'amount': fText, 'currency': 'CNY'},
         if (_toAccountId != null) 'toAccountId': _toAccountId,
         if (_noteCtrl.text.trim().isNotEmpty) 'note': _noteCtrl.text.trim(),
@@ -330,15 +344,27 @@ class _RefundDialogState extends State<RefundDialog> {
                               children: [
                                 Expanded(
                                   child: _QuotaItem(
-                                    label: '剩余可退本金',
-                                    money: _ctx!.remainingPrincipal,
+                                    label: _ctx!.isForeignPocket
+                                        ? '剩余可退 (${_ctx!.originalCurrency})'
+                                        : '剩余可退本金',
+                                    money: _ctx!.isForeignPocket &&
+                                            _ctx!.remainingOriginalPrincipal !=
+                                                null
+                                        ? _ctx!.remainingOriginalPrincipal!
+                                        : _ctx!.remainingPrincipal,
                                     color: lc.refund,
                                   ),
                                 ),
                                 Expanded(
                                   child: _QuotaItem(
-                                    label: '已退本金',
-                                    money: _ctx!.refundedPrincipal,
+                                    label: _ctx!.isForeignPocket
+                                        ? '已退 (${_ctx!.originalCurrency})'
+                                        : '已退本金',
+                                    money: _ctx!.isForeignPocket &&
+                                            _ctx!.refundedOriginalPrincipal !=
+                                                null
+                                        ? _ctx!.refundedOriginalPrincipal!
+                                        : _ctx!.refundedPrincipal,
                                     color: lc.textSecondary,
                                   ),
                                 ),
@@ -363,15 +389,27 @@ class _RefundDialogState extends State<RefundDialog> {
                     AmountTextField(
                       controller: _principalCtrl,
                       onChanged: (_) => _invalidatePreview(),
-                      labelText: '退还本金',
+                      maxDecimals: _ctx!.isForeignPocket
+                          ? _ctx!.originalDigits
+                          : 2,
+                      labelText: _ctx!.isForeignPocket
+                          ? '退还本金 (${_ctx!.originalCurrency})'
+                          : '退还本金',
                       hintText: '0.00',
-                      prefixText: '¥ ',
-                      helperText:
-                          '最大可退 ${LedgerFormat.money(_ctx!.remainingPrincipal.amount)}',
+                      prefixText: _ctx!.isForeignPocket
+                          ? '${LedgerFormat.currencySymbol(_ctx!.originalCurrency!).trim()} '
+                          : '¥ ',
+                      helperText: _ctx!.isForeignPocket &&
+                              _ctx!.remainingOriginalPrincipal != null
+                          ? '最大可退 ${LedgerFormat.money(_ctx!.remainingOriginalPrincipal!.amount, currency: _ctx!.originalCurrency!, digits: _ctx!.originalDigits)}（折合 ${LedgerFormat.money(_ctx!.remainingPrincipal.amount)}）'
+                          : '最大可退 ${LedgerFormat.money(_ctx!.remainingPrincipal.amount)}',
                       errorText: _principalLimitError,
                       suffixIcon: TextButton(
                         onPressed: () {
-                          _principalCtrl.text = _ctx!.remainingPrincipal.amount;
+                          _principalCtrl.text = _ctx!.isForeignPocket &&
+                                  _ctx!.remainingOriginalPrincipal != null
+                              ? _ctx!.remainingOriginalPrincipal!.amount
+                              : _ctx!.remainingPrincipal.amount;
                           _invalidatePreview();
                         },
                         child: const Text('全额'),
@@ -523,6 +561,41 @@ class _RefundDialogState extends State<RefundDialog> {
                                         ch.delta.amount,
                                         showPlus: true,
                                         color: ch.delta.isPositive
+                                            ? lc.income
+                                            : lc.expense,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 14,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              for (final pch in _preview!.pocketChanges)
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 6),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          '${ctrl.walletById(pch.walletId)?.name ?? '钱包'} · ${pch.currency}',
+                                          style: const TextStyle(fontSize: 13.5),
+                                        ),
+                                      ),
+                                      MoneyText(
+                                        pch.delta.amount,
+                                        currency: pch.currency,
+                                        digits: ctrl
+                                                .currencyByCode(pch.currency)
+                                                ?.digits ??
+                                            LedgerFormat.defaultDigits(
+                                                pch.currency),
+                                        customSymbol:
+                                            LedgerFormat.currencySymbol(
+                                                    pch.currency)
+                                                .trim(),
+                                        showPlus: true,
+                                        color: pch.delta.isPositive
                                             ? lc.income
                                             : lc.expense,
                                         style: const TextStyle(

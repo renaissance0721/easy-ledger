@@ -1001,6 +1001,53 @@ class _PeriodSummaryCard extends StatelessWidget {
                 ),
               ],
             ),
+            if (m.hasForeignCurrency) ...[
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    '原币统计',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: lc.textSecondary,
+                    ),
+                  ),
+                  for (final c in m.byCurrency)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: lc.surfaceSubtle,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: lc.borderSubtle),
+                      ),
+                      child: Text(
+                        [
+                          c.currency,
+                          if (c.hasExpense)
+                            '支 ${LedgerFormat.money(c.expense, currency: c.currency, digits: c.digits)}',
+                          if (c.hasIncome)
+                            '收 ${LedgerFormat.money(c.income, currency: c.currency, digits: c.digits)}',
+                        ].join(' '),
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: c.currency == 'CNY'
+                              ? lc.textSecondary
+                              : cs.primary,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
           ],
         ),
       ),

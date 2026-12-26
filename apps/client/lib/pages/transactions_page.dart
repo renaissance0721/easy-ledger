@@ -746,6 +746,58 @@ class _TransactionsPageState extends State<TransactionsPage> {
                     ),
                   ],
                 ),
+                if (_summary!.hasForeignCurrency)
+                  SizedBox(
+                    width: double.infinity,
+                    child: Wrap(
+                      spacing: 10,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          '原币统计：',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: lc.textSecondary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        for (final c in _summary!.byCurrency)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .primary
+                                  .withValues(alpha: 0.08),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              [
+                                c.currency,
+                                if (c.hasExpense)
+                                  '支 ${LedgerFormat.money(c.expense, currency: c.currency, digits: c.digits)}',
+                                if (c.hasIncome)
+                                  '收 ${LedgerFormat.money(c.income, currency: c.currency, digits: c.digits)}',
+                              ].join(' '),
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: c.currency == 'CNY'
+                                    ? lc.textSecondary
+                                    : Theme.of(context).colorScheme.primary,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
               ],
             ),
           ),

@@ -199,14 +199,14 @@ extension _Reports on _Store {
     return data.where((r) {
       final d = _decode(r['draft']);
       if (mq.currencyFilter != null && mq.currencyFilter!.isNotEmpty) {
-        final orig = d['originalMoney'] as Map?;
-        final origCode = (orig?['currency'] as String?)?.toUpperCase();
+        final codes = _txCurrencies(d);
+        final hasForeign = codes.any((c) => c != 'CNY');
         if (mq.currencyFilter == 'CNY') {
-          if (origCode != null && origCode != 'CNY') return false;
+          if (hasForeign) return false;
         } else if (mq.currencyFilter == 'FOREIGN') {
-          if (origCode == null || origCode == 'CNY') return false;
+          if (!hasForeign) return false;
         } else {
-          if (origCode != mq.currencyFilter) return false;
+          if (!codes.contains(mq.currencyFilter)) return false;
         }
       }
       if (mq.query.isEmpty) return true;
@@ -223,6 +223,148 @@ extension _Reports on _Store {
         (s) => s.toString().toLowerCase().contains(mq.query),
       );
     }).toList();
+  }
+
+  Set<String> _txCurrencies(Json d) {
+    final codes = <String>{};
+    void addCode(dynamic v) {
+      if (v is String && v.trim().isNotEmpty) {
+        codes.add(v.trim().toUpperCase());
+      }
+    }
+
+    final orig = d['originalMoney'];
+    if (orig is Map) addCode(orig['currency']);
+    addCode(d['fromCurrency']);
+    addCode(d['toCurrency']);
+    addCode(d['settleCurrency']);
+    addCode(d['toSettleCurrency']);
+    addCode(d['currency']);
+    final fee = d['fee'];
+    if (fee is Map && fee['money'] is Map) {
+      addCode((fee['money'] as Map)['currency']);
+    }
+    return codes;
+  }
+
+  List<Json> _byCurrencyTotals(Iterable<Json> list) {
+    final curRows = rows(
+      'SELECT code,digits,sort_order FROM currencies ORDER BY sort_order ASC, rowid ASC',
+    );
+    final digitsMap = <String, int>{
+      for (final c in curRows)
+        (c['code'] as String).toUpperCase(): (c['digits'] as num).toInt(),
+    };
+    final orderMap = <String, int>{
+      for (var i = 0; i < curRows.length; i++)
+        (curRows[i]['code'] as String).toUpperCase(): i,
+    };
+
+    final expByCur = <String, int>{};
+    final incByCur = <String, int>{};
+
+    void addExp(String cur, int minor) {
+      if (minor == 0) return;
+      expByCur[cur] = (expByCur[cur] ?? 0) + minor;
+    }
+
+    void addInc(String cur, int minor) {
+      if (minor == 0) return;
+      incByCur[cur] = (incByCur[cur] ?? 0) + minor;
+    }
+
+    for (final r in list) {
+      final kind = r['kind'] as String;
+      if (kind == 'adjustment') continue;
+      final viewExp = (r['expense'] as num).toInt();
+      final viewInc = (r['income'] as num).toInt();
+      if (viewExp == 0 && viewInc == 0) continue;
+
+      final d = r['draft'] is Map
+          ? Map<String, dynamic>.from(r['draft'] as Map)
+          : _decode(r['draft']);
+      final principalCny = (r['principal'] as num? ?? 0).toInt();
+      final feeCny = (r['fee'] as num? ?? 0).toInt();
+
+      final orig = d['originalMoney'] is Map
+          ? Map<String, dynamic>.from(d['originalMoney'] as Map)
+          : null;
+      final origCur = (orig?['currency'] as String?)?.toUpperCase();
+      final origDigits = origCur == null ? 2 : (digitsMap[origCur] ?? 2);
+
+      final fee = d['fee'] is Map
+          ? Map<String, dynamic>.from(d['fee'] as Map)
+          : null;
+      final feeMoney = fee?['money'] is Map
+          ? Map<String, dynamic>.from(fee!['money'] as Map)
+          : null;
+      final feeCur =
+          (feeMoney?['currency'] as String?)?.toUpperCase() ?? 'CNY';
+      final feeDigits = digitsMap[feeCur] ?? 2;
+
+      if (kind == 'income') {
+        if (orig != null && origCur != null && origCur != 'CNY') {
+          addInc(origCur, _minorForCurrency(orig, origDigits, zero: true));
+        } else {
+          addInc('CNY', viewInc);
+        }
+      } else if (kind == 'expense' || kind == 'prepaid_purchase') {
+        if (orig != null && origCur != null && origCur != 'CNY') {
+          addExp(origCur, _minorForCurrency(orig, origDigits, zero: true));
+        } else {
+          addExp('CNY', viewExp);
+        }
+      } else if (kind == 'transfer') {
+        if (feeMoney != null && feeCur != 'CNY' && feeCny > 0) {
+          addExp(feeCur, _minorForCurrency(feeMoney, feeDigits, zero: true));
+        } else {
+          addExp('CNY', viewExp);
+        }
+      } else if (kind == 'merchant_topup') {
+        if (feeCny > 0 && viewExp == feeCny) {
+          if (feeMoney != null && feeCur != 'CNY') {
+            addExp(feeCur, _minorForCurrency(feeMoney, feeDigits, zero: true));
+          } else {
+            addExp('CNY', viewExp);
+          }
+        } else if (orig != null && origCur != null && origCur != 'CNY') {
+          addExp(origCur, _minorForCurrency(orig, origDigits, zero: true));
+        } else {
+          addExp('CNY', viewExp);
+        }
+      } else if (kind == 'refund') {
+        if (orig != null && origCur != null && origCur != 'CNY') {
+          final origMinor = _minorForCurrency(orig, origDigits, zero: true);
+          addExp(origCur, -origMinor);
+          if (feeCny > 0 && viewExp.abs() > principalCny) {
+            addExp('CNY', -(viewExp.abs() - principalCny));
+          }
+        } else {
+          addExp('CNY', viewExp);
+        }
+      } else {
+        addExp('CNY', viewExp);
+        addInc('CNY', viewInc);
+      }
+    }
+
+    final codes = {...expByCur.keys, ...incByCur.keys}.toList()
+      ..sort((a, b) => (orderMap[a] ?? 999).compareTo(orderMap[b] ?? 999));
+
+    return [
+      for (final code in codes)
+        if ((expByCur[code] ?? 0) != 0 || (incByCur[code] ?? 0) != 0)
+          {
+            'currency': code,
+            'digits': digitsMap[code] ?? 2,
+            'expense': _fmtDigits(expByCur[code] ?? 0, digitsMap[code] ?? 2),
+            'income': _fmtDigits(incByCur[code] ?? 0, digitsMap[code] ?? 2),
+            'net': _fmtDigits(
+              (incByCur[code] ?? 0) - (expByCur[code] ?? 0),
+              digitsMap[code] ?? 2,
+            ),
+          },
+    ];
   }
 
   Json _totals(Iterable<Json> list) {
@@ -242,6 +384,7 @@ extension _Reports on _Store {
       'net': _fmt(income - expense),
       'transactionCount': count,
       'recordedDays': dates.length,
+      'byCurrency': _byCurrencyTotals(list),
     };
   }
 
@@ -297,17 +440,22 @@ extension _Reports on _Store {
         final totalCount = (countAgg['totalCount'] as num).toInt();
         int exp = 0;
         int inc = 0;
+        List<Json> byCurrency = const [];
         if (!trash && p['skipSummary'] != true) {
-          final sumAgg = one(
-            '''SELECT
+          final impactRows = rows(
+            '''SELECT t.kind, t.draft, t.principal, t.fee,
             COALESCE(SUM(CASE WHEN r.kind='expense' THEN r.amount ELSE 0 END), 0) AS expense,
             COALESCE(SUM(CASE WHEN r.kind='income' THEN r.amount ELSE 0 END), 0) AS income
             FROM report_items r JOIN transactions t ON t.id=r.tx
-            WHERE r.view=? AND t.kind!='adjustment' AND ${mq.whereSql}''',
+            WHERE r.view=? AND t.kind!='adjustment' AND ${mq.whereSql}
+            GROUP BY t.id''',
             [mq.lineArgs.first, ...mq.args],
           );
-          exp = (sumAgg['expense'] as num).toInt();
-          inc = (sumAgg['income'] as num).toInt();
+          for (final ir in impactRows) {
+            exp += (ir['expense'] as num).toInt();
+            inc += (ir['income'] as num).toInt();
+          }
+          byCurrency = _byCurrencyTotals(impactRows);
         }
         final details = _batchDetails(pageIds);
         return {
@@ -331,6 +479,7 @@ extension _Reports on _Store {
               'net': _fmt(inc - exp),
               'transactionCount': (countAgg['txCount'] as num).toInt(),
               'recordedDays': (countAgg['recordedDays'] as num).toInt(),
+              'byCurrency': byCurrency,
             },
         };
       }
@@ -362,6 +511,16 @@ extension _Reports on _Store {
       ]);
       final exp = (agg['expense'] as num).toInt();
       final inc = (agg['income'] as num).toInt();
+      final byCurrency = (!trash && p['skipSummary'] != true)
+          ? _byCurrencyTotals(
+              rows(
+                '''SELECT t.kind, t.draft, t.principal, t.fee,
+                COALESCE(v.expense,0) AS expense, COALESCE(v.income,0) AS income
+                $fromClause AND t.kind!='adjustment' AND (COALESCE(v.expense,0)!=0 OR COALESCE(v.income,0)!=0)''',
+                [...mq.lineArgs, ...mq.args],
+              ),
+            )
+          : const <Json>[];
       return {
         'items': [
           for (final r in pageRows)
@@ -383,6 +542,7 @@ extension _Reports on _Store {
             'net': _fmt(inc - exp),
             'transactionCount': (agg['txCount'] as num).toInt(),
             'recordedDays': (agg['recordedDays'] as num).toInt(),
+            'byCurrency': byCurrency,
           },
       };
     }

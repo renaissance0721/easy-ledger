@@ -340,6 +340,7 @@ class WalletItem {
   final String? note;
   final String? url;
   final String? balanceExpires;
+  final List<String> boundCategoryIds;
   final WalletRunway? runway;
 
   const WalletItem({
@@ -385,6 +386,7 @@ class WalletItem {
     this.note,
     this.url,
     this.balanceExpires,
+    this.boundCategoryIds = const [],
     this.runway,
   }) : cnyBalance = cnyBalance ?? balance;
 
@@ -440,6 +442,10 @@ class WalletItem {
       note: j['note'] as String?,
       url: j['url'] as String?,
       balanceExpires: j['balanceExpires'] as String?,
+      boundCategoryIds: (j['boundCategoryIds'] as List? ?? const [])
+          .map((e) => e.toString())
+          .where((e) => e.isNotEmpty)
+          .toList(),
       runway: j['runway'] is Map
           ? WalletRunway.fromJson(
               Map<String, dynamic>.from(j['runway'] as Map),
@@ -449,6 +455,13 @@ class WalletItem {
   }
 
   bool get isMultiCurrency => pockets.length > 1;
+  bool get hasBoundCategories => boundCategoryIds.isNotEmpty;
+
+  bool matchesExpenseCategory(List<String> ancestorChain) {
+    if (boundCategoryIds.isEmpty) return true;
+    if (ancestorChain.isEmpty) return false;
+    return boundCategoryIds.any(ancestorChain.contains);
+  }
 
   WalletPocket? get singleForeignPocket =>
       pockets.length == 1 && pockets.first.currency != 'CNY'
@@ -696,6 +709,7 @@ class RefundSummaryItem {
   final MoneyValue principal;
   final MoneyValue refundFee;
   final MoneyValue received;
+  final MoneyValue? originalMoney;
 
   const RefundSummaryItem({
     required this.id,
@@ -705,6 +719,7 @@ class RefundSummaryItem {
     required this.principal,
     required this.refundFee,
     required this.received,
+    this.originalMoney,
   });
 
   factory RefundSummaryItem.fromJson(Json j) => RefundSummaryItem(
@@ -721,6 +736,7 @@ class RefundSummaryItem {
             MoneyValue.fromJson(
               Map<String, dynamic>.from(j['principal'] as Map),
             ),
+        originalMoney: MoneyValue.maybeFromJson(j['originalMoney']),
       );
 }
 
@@ -843,6 +859,7 @@ class TransactionPreview {
   final MoneyValue? paid;
   final MoneyValue? received;
   final List<AccountChange> accountChanges;
+  final List<PocketChange> pocketChanges;
   final ReportImpact reportImpact;
   final List<String> linkedLedgerIds;
 
@@ -856,6 +873,7 @@ class TransactionPreview {
     required this.paid,
     required this.received,
     required this.accountChanges,
+    this.pocketChanges = const [],
     required this.reportImpact,
     this.linkedLedgerIds = const [],
   });
@@ -880,6 +898,10 @@ class TransactionPreview {
                   AccountChange.fromJson(Map<String, dynamic>.from(e as Map)),
             )
             .toList(),
+        pocketChanges: (j['pocketChanges'] as List? ?? const [])
+            .whereType<Map>()
+            .map((e) => PocketChange.fromJson(Map<String, dynamic>.from(e)))
+            .toList(),
         reportImpact: ReportImpact.fromJson(
           Map<String, dynamic>.from(j['reportImpact'] as Map),
         ),
@@ -890,7 +912,19 @@ class TransactionPreview {
 
   MoneyValue? get originalMoney =>
       MoneyValue.maybeFromJson(draft['originalMoney']);
+  MoneyValue? get fromMoney => MoneyValue.maybeFromJson(draft['fromMoney']);
+  MoneyValue? get toMoney => MoneyValue.maybeFromJson(draft['toMoney']);
+  MoneyValue? get feeOriginalMoney => draft['fee'] is Map
+      ? MoneyValue.maybeFromJson((draft['fee'] as Map)['money'])
+      : null;
   RateQuote? get fx => RateQuote.maybeFromJson(draft['fx']);
+  bool get isSameWalletExchange =>
+      draft['type'] == 'transfer' &&
+      draft['fromAccountId'] != null &&
+      draft['fromAccountId'] == draft['toAccountId'] &&
+      fromMoney != null &&
+      toMoney != null &&
+      fromMoney!.currency != toMoney!.currency;
 }
 
 class TransactionRecord {
@@ -1031,12 +1065,41 @@ class TransactionRecord {
   String? get toAccountId => draft['toAccountId'] as String?;
   String? get paymentChannelId => draft['paymentChannelId'] as String?;
   String? get settleCurrency => draft['settleCurrency'] as String?;
+  String? get toSettleCurrency => draft['toSettleCurrency'] as String?;
+  String? get fromCurrency => draft['fromCurrency'] as String?;
+  String? get toCurrency => draft['toCurrency'] as String?;
   String? get accountId => draft['accountId'] as String?;
   String? get originalId => draft['originalId'] as String?;
   String get occurredAt => (draft['occurredAt'] ?? '') as String;
   MoneyValue? get originalMoney =>
       MoneyValue.maybeFromJson(draft['originalMoney']);
+  MoneyValue? get fromMoney => MoneyValue.maybeFromJson(draft['fromMoney']);
+  MoneyValue? get toMoney => MoneyValue.maybeFromJson(draft['toMoney']);
+  MoneyValue? get feeOriginalMoney => draft['fee'] is Map
+      ? MoneyValue.maybeFromJson((draft['fee'] as Map)['money'])
+      : null;
+  String get feeMode => draft['fee'] is Map
+      ? ((draft['fee'] as Map)['mode'] ?? 'none').toString()
+      : 'none';
+  String? get feeCategoryId =>
+      draft['fee'] is Map ? (draft['fee'] as Map)['categoryId'] as String? : null;
   RateQuote? get fx => RateQuote.maybeFromJson(draft['fx']);
+  bool get isSameWalletExchange =>
+      type == 'transfer' &&
+      fromAccountId != null &&
+      fromAccountId == toAccountId &&
+      fromMoney != null &&
+      toMoney != null &&
+      fromMoney!.currency != toMoney!.currency;
+  bool get isFxTransfer =>
+      type == 'transfer' &&
+      fromMoney != null &&
+      toMoney != null &&
+      (fromMoney!.currency != 'CNY' || toMoney!.currency != 'CNY');
+  bool get isForeignDirectSettle =>
+      originalMoney != null &&
+      originalMoney!.currency != 'CNY' &&
+      pocketChanges.any((p) => p.currency == originalMoney!.currency);
 
   bool can(String action) => allowedActions.contains(action);
   bool get isDeleted => status == 'deleted';
@@ -1050,6 +1113,12 @@ class RefundContextData {
   final MoneyValue refundedFee;
   final MoneyValue remainingPrincipal;
   final MoneyValue remainingFee;
+  final String? originalCurrency;
+  final int originalDigits;
+  final String settleCurrency;
+  final String toSettleCurrency;
+  final MoneyValue? refundedOriginalPrincipal;
+  final MoneyValue? remainingOriginalPrincipal;
 
   const RefundContextData({
     required this.originalId,
@@ -1058,11 +1127,23 @@ class RefundContextData {
     required this.refundedFee,
     required this.remainingPrincipal,
     required this.remainingFee,
+    this.originalCurrency,
+    this.originalDigits = 2,
+    this.settleCurrency = 'CNY',
+    this.toSettleCurrency = 'CNY',
+    this.refundedOriginalPrincipal,
+    this.remainingOriginalPrincipal,
   });
+
+  bool get isForeignPocket =>
+      originalCurrency != null &&
+      originalCurrency != 'CNY' &&
+      (settleCurrency == originalCurrency ||
+          toSettleCurrency == originalCurrency);
 
   factory RefundContextData.fromJson(Json j) => RefundContextData(
         originalId: j['originalId'] as String,
-        defaultAccountId: j['defaultAccountId'] as String,
+        defaultAccountId: (j['defaultAccountId'] ?? '') as String,
         refundedPrincipal: MoneyValue.fromJson(
           Map<String, dynamic>.from(j['refundedPrincipal'] as Map),
         ),
@@ -1075,6 +1156,43 @@ class RefundContextData {
         remainingFee: MoneyValue.fromJson(
           Map<String, dynamic>.from(j['remainingFee'] as Map),
         ),
+        originalCurrency: j['originalCurrency'] as String?,
+        originalDigits: (j['originalDigits'] as num? ?? 2).toInt(),
+        settleCurrency: (j['settleCurrency'] ?? 'CNY') as String,
+        toSettleCurrency: (j['toSettleCurrency'] ?? 'CNY') as String,
+        refundedOriginalPrincipal:
+            MoneyValue.maybeFromJson(j['refundedOriginalPrincipal']),
+        remainingOriginalPrincipal:
+            MoneyValue.maybeFromJson(j['remainingOriginalPrincipal']),
+      );
+}
+
+class CurrencySummaryItem {
+  final String currency;
+  final int digits;
+  final String expense;
+  final String income;
+  final String net;
+
+  const CurrencySummaryItem({
+    required this.currency,
+    required this.digits,
+    required this.expense,
+    required this.income,
+    required this.net,
+  });
+
+  bool get hasExpense =>
+      !MoneyValue(amount: expense, currency: currency).isZero;
+  bool get hasIncome =>
+      !MoneyValue(amount: income, currency: currency).isZero;
+
+  factory CurrencySummaryItem.fromJson(Json j) => CurrencySummaryItem(
+        currency: (j['currency'] ?? 'CNY') as String,
+        digits: (j['digits'] as num? ?? 2).toInt(),
+        expense: (j['expense'] ?? '0.00').toString(),
+        income: (j['income'] ?? '0.00').toString(),
+        net: (j['net'] ?? '0.00').toString(),
       );
 }
 
@@ -1093,6 +1211,7 @@ class SummaryMetrics {
   final String? dailyAvgExpense;
   final String? dailyAvgIncome;
   final int unconvertedCount;
+  final List<CurrencySummaryItem> byCurrency;
 
   const SummaryMetrics({
     required this.currency,
@@ -1109,7 +1228,10 @@ class SummaryMetrics {
     this.dailyAvgExpense,
     this.dailyAvgIncome,
     this.unconvertedCount = 0,
+    this.byCurrency = const [],
   });
+
+  bool get hasForeignCurrency => byCurrency.any((c) => c.currency != 'CNY');
 
   factory SummaryMetrics.fromJson(Json j) => SummaryMetrics(
         currency: (j['currency'] ?? 'CNY') as String,
@@ -1126,6 +1248,14 @@ class SummaryMetrics {
         dailyAvgExpense: j['dailyAvgExpense']?.toString(),
         dailyAvgIncome: j['dailyAvgIncome']?.toString(),
         unconvertedCount: (j['unconvertedCount'] ?? 0) as int,
+        byCurrency: (j['byCurrency'] as List? ?? const [])
+            .whereType<Map>()
+            .map(
+              (e) => CurrencySummaryItem.fromJson(
+                Map<String, dynamic>.from(e),
+              ),
+            )
+            .toList(),
       );
 }
 

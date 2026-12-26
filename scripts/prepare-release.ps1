@@ -1,4 +1,4 @@
-#Requires -Version 7.2
+#Requires -Version 5.1
 param([Parameter(Mandatory)][string]$Stage)
 $ErrorActionPreference='Stop'
 $root = (Resolve-Path "$PSScriptRoot\..").Path

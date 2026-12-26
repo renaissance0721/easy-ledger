@@ -183,10 +183,12 @@ class _ReportsPageState extends State<ReportsPage> {
     required String title,
     String? categoryId,
     String? singleDate,
+    String? currency,
   }) {
     final ctrl = LedgerScope.of(context);
     final params = _queryParams(ctrl);
     if (categoryId != null) params['categoryId'] = categoryId;
+    if (currency != null) params['currency'] = currency;
     if (singleDate != null) {
       params['period'] = 'day';
       params['anchorDate'] = singleDate;
@@ -413,6 +415,80 @@ class _ReportsPageState extends State<ReportsPage> {
               compare: _compare,
               wide: wide,
             ),
+            if (_trend!.summary.hasForeignCurrency) ...[
+              const SizedBox(height: 12),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.currency_exchange_rounded,
+                            size: 16,
+                            color: cs.primary,
+                          ),
+                          const SizedBox(width: 6),
+                          const Text(
+                            '分币种原币收支（点击查看明细）',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final item in _trend!.summary.byCurrency)
+                            ActionChip(
+                              key: Key('report_currency_chip_${item.currency}'),
+                              avatar: CircleAvatar(
+                                radius: 11,
+                                backgroundColor:
+                                    cs.primary.withValues(alpha: 0.12),
+                                child: Text(
+                                  LedgerFormat.currencySymbol(item.currency)
+                                      .trim(),
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                    color: cs.primary,
+                                  ),
+                                ),
+                              ),
+                              label: Text(
+                                [
+                                  item.currency,
+                                  if (item.hasExpense)
+                                    '支 ${LedgerFormat.money(item.expense, currency: item.currency, digits: item.digits)}',
+                                  if (item.hasIncome)
+                                    '收 ${LedgerFormat.money(item.income, currency: item.currency, digits: item.digits)}',
+                                ].join(' · '),
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  fontFeatures: [FontFeature.tabularFigures()],
+                                ),
+                              ),
+                              onPressed: () => _openBreakdown(
+                                title:
+                                    '${item.currency} 明细（${LedgerFormat.viewLabel(ctrl.view)}）',
+                                currency: item.currency,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 16),
 
             // Trend Line Chart Card
@@ -802,37 +878,85 @@ class _ReportBreakdownPageState extends State<_ReportBreakdownPage> {
                             color: lc.surfaceSubtle,
                             child: Padding(
                               padding: const EdgeInsets.all(14),
-                              child: Row(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(
-                                    '共 ${_page!.totalCount} 笔命中',
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.w700),
+                                  Row(
+                                    children: [
+                                      Text(
+                                        '共 ${_page!.totalCount} 笔命中',
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w700),
+                                      ),
+                                      const Spacer(),
+                                      Text(
+                                        '命中支出 ',
+                                        style: TextStyle(
+                                            fontSize: 12,
+                                            color: lc.textSecondary),
+                                      ),
+                                      MoneyText(
+                                        _page!.summary!.expense,
+                                        color: lc.expense,
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w700),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Text(
+                                        '命中收入 ',
+                                        style: TextStyle(
+                                            fontSize: 12,
+                                            color: lc.textSecondary),
+                                      ),
+                                      MoneyText(
+                                        _page!.summary!.income,
+                                        color: lc.income,
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w700),
+                                      ),
+                                    ],
                                   ),
-                                  const Spacer(),
-                                  Text(
-                                    '命中支出 ',
-                                    style: TextStyle(
-                                        fontSize: 12, color: lc.textSecondary),
-                                  ),
-                                  MoneyText(
-                                    _page!.summary!.expense,
-                                    color: lc.expense,
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.w700),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Text(
-                                    '命中收入 ',
-                                    style: TextStyle(
-                                        fontSize: 12, color: lc.textSecondary),
-                                  ),
-                                  MoneyText(
-                                    _page!.summary!.income,
-                                    color: lc.income,
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.w700),
-                                  ),
+                                  if (_page!.summary!.hasForeignCurrency) ...[
+                                    const SizedBox(height: 8),
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 6,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      children: [
+                                        Text(
+                                          '按原币：',
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            color: lc.textSecondary,
+                                          ),
+                                        ),
+                                        for (final c
+                                            in _page!.summary!.byCurrency)
+                                          Text(
+                                            [
+                                              c.currency,
+                                              if (c.hasExpense)
+                                                '支 ${LedgerFormat.money(c.expense, currency: c.currency, digits: c.digits)}',
+                                              if (c.hasIncome)
+                                                '收 ${LedgerFormat.money(c.income, currency: c.currency, digits: c.digits)}',
+                                            ].join(' '),
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w600,
+                                              color: c.currency == 'CNY'
+                                                  ? lc.textSecondary
+                                                  : Theme.of(context)
+                                                      .colorScheme
+                                                      .primary,
+                                              fontFeatures: const [
+                                                FontFeature.tabularFigures(),
+                                              ],
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ],
                                 ],
                               ),
                             ),

@@ -43,23 +43,25 @@ class TransactionTile extends StatelessWidget {
     final catPath = ctrl.categoryPath(tx.categoryId);
     final flowSummary = _flowSummary(tx, ctrl);
     final impact = tx.reportImpact.forView(view);
-    final displayAmount = _primaryDisplayAmount(tx, impact, lc);
+    final displayAmount = _primaryDisplayAmount(tx, impact, ctrl, lc);
+
+    final feeSummary = tx.feeAmount.isPositive
+        ? (tx.feeOriginalMoney != null &&
+                tx.feeOriginalMoney!.currency != 'CNY'
+            ? '手续费 ${LedgerFormat.money(tx.feeOriginalMoney!.amount, currency: tx.feeOriginalMoney!.currency, digits: ctrl.currencyByCode(tx.feeOriginalMoney!.currency)?.digits)}'
+            : '手续费 ${LedgerFormat.money(tx.feeAmount.amount)}')
+        : null;
 
     final subtitleParts = dateOnlySubtitle
         ? <String>[
             LedgerFormat.shortDateTime(tx.occurredAt),
+            if (tx.isFxTransfer) flowSummary,
           ]
         : <String>[
             if (catPath.isNotEmpty && catPath != title) catPath,
             flowSummary,
             LedgerFormat.shortTime(tx.occurredAt),
-            if (tx.originalMoney != null && tx.originalMoney!.currency != 'CNY')
-              LedgerFormat.originalMoney(
-                tx.originalMoney!,
-                info: ctrl.currencyByCode(tx.originalMoney!.currency),
-              ),
-            if (tx.feeAmount.isPositive)
-              '手续费 ${LedgerFormat.money(tx.feeAmount.amount)}',
+            ?feeSummary,
           ];
 
     final highlighted = selectionMode ? checked : selected;
@@ -122,7 +124,9 @@ class TransactionTile extends StatelessWidget {
                         ),
                         if (tx.type != 'expense' && tx.type != 'income')
                           TagBadge(
-                            text: LedgerFormat.txTypeLabel(tx.type),
+                            text: tx.isSameWalletExchange
+                                ? '换汇'
+                                : LedgerFormat.txTypeLabel(tx.type),
                             color: accent,
                           ),
                         if (tx.isSettledFromPending)
@@ -170,7 +174,12 @@ class TransactionTile extends StatelessWidget {
                 children: [
                   MoneyText(
                     displayAmount.amount,
-                    currency: tx.principal.currency,
+                    currency: displayAmount.currency,
+                    digits: displayAmount.digits,
+                    customSymbol: displayAmount.currency == 'CNY'
+                        ? null
+                        : LedgerFormat.currencySymbol(displayAmount.currency)
+                            .trim(),
                     showPlus: displayAmount.showPlus,
                     color: displayAmount.color,
                     style: const TextStyle(
@@ -181,7 +190,11 @@ class TransactionTile extends StatelessWidget {
                   const SizedBox(height: 3),
                   Text(
                     displayAmount.caption,
-                    style: TextStyle(fontSize: 11, color: lc.textSecondary),
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: displayAmount.captionColor ?? lc.textSecondary,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
                   ),
                 ],
               ),
@@ -194,6 +207,7 @@ class TransactionTile extends StatelessWidget {
 
   IconData _iconForTx(TransactionRecord tx, CategoryNode? cat) {
     if (tx.type == 'refund') return Icons.replay_rounded;
+    if (tx.isSameWalletExchange) return Icons.currency_exchange_rounded;
     if (tx.type == 'transfer') return Icons.swap_horiz_rounded;
     if (tx.type == 'adjustment') return Icons.tune_rounded;
     if (tx.type == 'merchant_topup') return Icons.add_card_rounded;
@@ -220,6 +234,21 @@ class TransactionTile extends StatelessWidget {
     final chName = tx.paymentChannelId != null
         ? '${ctrl.paymentChannelName(tx.paymentChannelId)} · '
         : '';
+    if (tx.isSameWalletExchange) {
+      final fm = tx.fromMoney!;
+      final tm = tx.toMoney!;
+      final fStr = LedgerFormat.money(
+        fm.amount,
+        currency: fm.currency,
+        digits: ctrl.currencyByCode(fm.currency)?.digits,
+      );
+      final tStr = LedgerFormat.money(
+        tm.amount,
+        currency: tm.currency,
+        digits: ctrl.currencyByCode(tm.currency)?.digits,
+      );
+      return '${ctrl.accountDisplayName(tx.fromAccountId)} · $fStr → $tStr';
+    }
     if (tx.type == 'transfer' || tx.type == 'merchant_topup') {
       final fromLabel = tx.fromAccountId == null
           ? '不关联账户'
@@ -242,48 +271,130 @@ class TransactionTile extends StatelessWidget {
     return '$chName${ctrl.accountDisplayName(tx.fromAccountId)}';
   }
 
-  ({String amount, bool showPlus, Color color, String caption})
-      _primaryDisplayAmount(
+  ({
+    String amount,
+    String currency,
+    int? digits,
+    bool showPlus,
+    Color color,
+    String caption,
+    Color? captionColor,
+  }) _primaryDisplayAmount(
     TransactionRecord tx,
     ViewImpact impact,
+    LedgerController ctrl,
     LedgerColors lc,
   ) {
+    final orig = tx.originalMoney;
+    final hasForeignOrig = orig != null && orig.currency != 'CNY';
+    final origDigits =
+        hasForeignOrig ? ctrl.currencyByCode(orig.currency)?.digits : null;
+    final cnyApproxPrefix = tx.fx?.source == 'actual' ? '' : '≈ ';
+
     if (tx.type == 'adjustment') {
+      if (tx.pocketChanges.isNotEmpty) {
+        final pch = tx.pocketChanges.first;
+        return (
+          amount: pch.delta.amount,
+          currency: pch.currency,
+          digits: ctrl.currencyByCode(pch.currency)?.digits,
+          showPlus: true,
+          color: lc.warning,
+          caption: '不计入收支',
+          captionColor: null,
+        );
+      }
       final delta = tx.accountChanges.isNotEmpty
           ? tx.accountChanges.first.delta
           : tx.principal;
       return (
         amount: delta.amount,
+        currency: delta.currency,
+        digits: null,
         showPlus: true,
         color: lc.warning,
         caption: '不计入收支',
+        captionColor: null,
       );
     }
     if (tx.type == 'refund') {
+      if (tx.isForeignDirectSettle && hasForeignOrig) {
+        return (
+          amount: orig.amount,
+          currency: orig.currency,
+          digits: origDigits,
+          showPlus: true,
+          color: lc.refund,
+          caption: '$cnyApproxPrefix${LedgerFormat.money(tx.principal.amount)}',
+          captionColor: null,
+        );
+      }
       final received = tx.accountChanges
               .where((c) => c.delta.isPositive)
               .map((c) => c.delta.amount)
               .firstOrNull ??
           tx.principal.amount;
-      final viewNote = impact.expenseDelta.isZero
-          ? '${LedgerFormat.viewLabel(view)} 0'
-          : '${LedgerFormat.viewLabel(view)} ${LedgerFormat.money(impact.expenseDelta.amount)}';
+      final viewNote = hasForeignOrig
+          ? LedgerFormat.money(orig.amount,
+              currency: orig.currency, digits: origDigits)
+          : (impact.expenseDelta.isZero
+              ? '${LedgerFormat.viewLabel(view)} 0'
+              : '${LedgerFormat.viewLabel(view)} ${LedgerFormat.money(impact.expenseDelta.amount)}');
       return (
         amount: received,
+        currency: 'CNY',
+        digits: null,
         showPlus: true,
         color: lc.refund,
         caption: viewNote,
+        captionColor: null,
       );
     }
     if (tx.type == 'income') {
+      if (tx.isForeignDirectSettle && hasForeignOrig) {
+        return (
+          amount: orig.amount,
+          currency: orig.currency,
+          digits: origDigits,
+          showPlus: true,
+          color: lc.income,
+          caption: '$cnyApproxPrefix${LedgerFormat.money(tx.principal.amount)}',
+          captionColor: null,
+        );
+      }
       return (
         amount: tx.principal.amount,
+        currency: 'CNY',
+        digits: null,
         showPlus: true,
         color: lc.income,
-        caption: '收入',
+        caption: hasForeignOrig
+            ? LedgerFormat.money(orig.amount,
+                currency: orig.currency, digits: origDigits)
+            : '收入',
+        captionColor: null,
       );
     }
     if (tx.type == 'transfer') {
+      if (tx.isFxTransfer) {
+        final fm = tx.fromMoney!;
+        final tm = tx.toMoney!;
+        final toStr = LedgerFormat.money(
+          tm.amount,
+          currency: tm.currency,
+          digits: ctrl.currencyByCode(tm.currency)?.digits,
+          showPlus: true,
+        );
+        return (
+          amount: '-${fm.amount}',
+          currency: fm.currency,
+          digits: ctrl.currencyByCode(fm.currency)?.digits,
+          showPlus: false,
+          color: const Color(0xFF0284C7),
+          caption: '→ $toStr',
+          captionColor: lc.income,
+        );
+      }
       final paid = tx.accountChanges
               .where((c) => c.delta.isNegative)
               .map((c) => c.delta.amount)
@@ -291,43 +402,100 @@ class TransactionTile extends StatelessWidget {
           '-${tx.principal.amount}';
       return (
         amount: paid,
+        currency: 'CNY',
+        digits: null,
         showPlus: false,
         color: const Color(0xFF0284C7),
         caption: tx.feeAmount.isPositive
             ? '仅计手续费 ${LedgerFormat.money(tx.feeAmount.amount)}'
             : '内部转账',
+        captionColor: null,
       );
     }
     if (tx.type == 'merchant_topup') {
+      if (tx.isForeignDirectSettle && hasForeignOrig) {
+        return (
+          amount: '-${orig.amount}',
+          currency: orig.currency,
+          digits: origDigits,
+          showPlus: false,
+          color: lc.prepaid,
+          caption: '$cnyApproxPrefix${LedgerFormat.money(tx.principal.amount)}',
+          captionColor: null,
+        );
+      }
       final paid = tx.accountChanges
               .where((c) => c.delta.isNegative)
               .map((c) => c.delta.amount)
               .firstOrNull ??
           '-${tx.principal.amount}';
-      final cap = view == 'cash'
-          ? '资金支出 ${LedgerFormat.money(impact.expenseDelta.amount)}'
-          : '消费仅计费 ${LedgerFormat.money(impact.expenseDelta.amount)}';
+      final cap = hasForeignOrig
+          ? LedgerFormat.money(orig.amount,
+              currency: orig.currency, digits: origDigits)
+          : (view == 'cash'
+              ? '资金支出 ${LedgerFormat.money(impact.expenseDelta.amount)}'
+              : '消费仅计费 ${LedgerFormat.money(impact.expenseDelta.amount)}');
       return (
         amount: paid,
+        currency: 'CNY',
+        digits: null,
         showPlus: false,
         color: lc.prepaid,
         caption: cap,
+        captionColor: null,
       );
     }
     if (tx.type == 'prepaid_purchase') {
-      final cap = view == 'cash' ? '资金视图 0（已预付）' : '实际消费';
+      if (tx.isForeignDirectSettle && hasForeignOrig) {
+        return (
+          amount: '-${orig.amount}',
+          currency: orig.currency,
+          digits: origDigits,
+          showPlus: false,
+          color: view == 'cash' ? lc.textSecondary : lc.prepaid,
+          caption: view == 'cash'
+              ? '资金 0 · $cnyApproxPrefix${LedgerFormat.money(tx.principal.amount)}'
+              : '$cnyApproxPrefix${LedgerFormat.money(tx.principal.amount)}',
+          captionColor: null,
+        );
+      }
+      final cap = hasForeignOrig
+          ? LedgerFormat.money(orig.amount,
+              currency: orig.currency, digits: origDigits)
+          : (view == 'cash' ? '资金视图 0（已预付）' : '实际消费');
       return (
         amount: '-${tx.principal.amount}',
+        currency: 'CNY',
+        digits: null,
         showPlus: false,
         color: view == 'cash' ? lc.textSecondary : lc.prepaid,
         caption: cap,
+        captionColor: null,
+      );
+    }
+    // Ordinary expense
+    if (tx.isForeignDirectSettle && hasForeignOrig) {
+      return (
+        amount: '-${orig.amount}',
+        currency: orig.currency,
+        digits: origDigits,
+        showPlus: false,
+        color: lc.expense,
+        caption: '$cnyApproxPrefix${LedgerFormat.money(tx.principal.amount)}',
+        captionColor: null,
       );
     }
     return (
       amount: '-${tx.principal.amount}',
+      currency: 'CNY',
+      digits: null,
       showPlus: false,
       color: lc.expense,
-      caption: LedgerFormat.viewLabel(view),
+      caption: hasForeignOrig
+          ? LedgerFormat.money(orig.amount,
+              currency: orig.currency, digits: origDigits)
+          : LedgerFormat.viewLabel(view),
+      captionColor: null,
     );
   }
 }

@@ -25,6 +25,7 @@ const _fields = {
   'rate',
   'received',
   'principal',
+  'principalCny',
   'fee',
   'templateId',
   'originalId',
@@ -254,6 +255,8 @@ extension _Accounting on _Store {
     }
     if (historical) {
       if (input['fx'] != null) d['fx'] = input['fx'];
+    } else if (type == 'refund') {
+      // Refund handles originalMoney & FX validation in the refund branch below.
     } else if (before?['fx'] != null &&
         d['rate'] == null &&
         ['type', 'paid', 'received', 'originalMoney'].every(
@@ -294,26 +297,118 @@ extension _Accounting on _Store {
       }
       final context = refundContext(original, excluding: validatingId);
       final origin = _decode(parent['draft']);
-      final principal = d['principal'] == null
-          ? 0
-          : _minor(d['principal'], zero: true);
+      final origMoneyMap = origin['originalMoney'] is Map
+          ? Map<String, dynamic>.from(origin['originalMoney'] as Map)
+          : null;
+      final origCur = (origMoneyMap?['currency'] as String?)?.toUpperCase();
+      final origFromSettle =
+          (origin['settleCurrency'] as String?)?.toUpperCase() ?? 'CNY';
+      final origToSettle =
+          (origin['toSettleCurrency'] as String?)?.toUpperCase() ??
+          (parent['kind'] == 'merchant_topup' ? origFromSettle : 'CNY');
+      final isForeignPocketRefund =
+          origCur != null &&
+          origCur != 'CNY' &&
+          (origFromSettle == origCur || origToSettle == origCur);
       final fee = d['refundFee'] == null
           ? 0
           : _minor(d['refundFee'], zero: true);
-      if (principal + fee == 0) _invalid('principal');
-      if (principal > _minor(context['remainingPrincipal'], zero: true) ||
-          fee > _minor(context['remainingFee'], zero: true)) {
+      final remCnyPrincipal = _minor(context['remainingPrincipal'], zero: true);
+      final remCnyFee = _minor(context['remainingFee'], zero: true);
+
+      int principal = 0;
+      int? refundOrigMinor;
+      int origDigits = 2;
+      if (isForeignPocketRefund) {
+        origDigits = (_currencyRow(origCur)['digits'] as num).toInt();
+        final remOrigMinor = _minorForCurrency(
+          context['remainingOriginalPrincipal'],
+          origDigits,
+          zero: true,
+        );
+        final origTotalMinor = _minorForCurrency(origMoneyMap, origDigits);
+        if (d['originalMoney'] != null) {
+          final om = _obj(d['originalMoney']);
+          if (_req(om, 'currency').toUpperCase() != origCur) {
+            _invalid('originalMoney', '退款原币须与原交易币种 $origCur 一致');
+          }
+          refundOrigMinor = _minorForCurrency(om, origDigits, zero: true);
+          if (refundOrigMinor > remOrigMinor) {
+            _fail('REFUND_LIMIT_EXCEEDED', '超出剩余可退外币额度', context);
+          }
+          d['originalMoney'] = _moneyCurrency(
+            refundOrigMinor,
+            origCur,
+            origDigits,
+          );
+          if (d['principal'] != null) {
+            principal = _minor(d['principal'], zero: true);
+          } else if (refundOrigMinor == 0) {
+            principal = 0;
+          } else if (refundOrigMinor == remOrigMinor) {
+            principal = remCnyPrincipal;
+          } else {
+            final parentPrincipal = (parent['principal'] as int);
+            principal = _rounded(
+              BigInt.from(refundOrigMinor) * BigInt.from(parentPrincipal),
+              BigInt.from(origTotalMinor),
+            ).toInt();
+            if (principal > remCnyPrincipal) principal = remCnyPrincipal;
+            if (principal <= 0 && remCnyPrincipal > 0) principal = 1;
+          }
+          d['principal'] = _money(principal);
+        } else {
+          principal = d['principal'] == null
+              ? 0
+              : _minor(d['principal'], zero: true);
+          if (principal > 0) {
+            if (principal == remCnyPrincipal) {
+              refundOrigMinor = remOrigMinor;
+            } else {
+              final parentPrincipal = (parent['principal'] as int);
+              refundOrigMinor = parentPrincipal > 0
+                  ? _rounded(
+                      BigInt.from(principal) * BigInt.from(origTotalMinor),
+                      BigInt.from(parentPrincipal),
+                    ).toInt()
+                  : 0;
+              if (refundOrigMinor > remOrigMinor) {
+                refundOrigMinor = remOrigMinor;
+              }
+            }
+            if (refundOrigMinor > 0) {
+              d['originalMoney'] = _moneyCurrency(
+                refundOrigMinor,
+                origCur,
+                origDigits,
+              );
+            }
+          }
+        }
+      } else {
+        principal = d['principal'] == null
+            ? 0
+            : _minor(d['principal'], zero: true);
+      }
+
+      if (principal + fee == 0 && (refundOrigMinor ?? 0) == 0) {
+        _invalid('principal');
+      }
+      if (principal > remCnyPrincipal || fee > remCnyFee) {
         _fail('REFUND_LIMIT_EXCEEDED', '超出剩余可退额度', context);
       }
       final to = (d['toAccountId'] ?? context['defaultAccountId']) as String?;
       final prepaid = parent['kind'] == 'prepaid_purchase';
+      Json? targetAcct;
       if (to == null) {
         if (parent['kind'] != 'expense' || origin['fromAccountId'] != null) {
           _req(d, 'toAccountId');
         }
       } else {
-        final target = _account(to, day, historical: historical);
-        if (prepaid ? to != origin['fromAccountId'] : target['prepaid'] == 1) {
+        targetAcct = _account(to, day, historical: historical);
+        if (prepaid
+            ? to != origin['fromAccountId']
+            : targetAcct['prepaid'] == 1) {
           _invalid('toAccountId', '退款账户与原交易记账方式不一致');
         }
       }
@@ -333,12 +428,46 @@ extension _Accounting on _Store {
       }
       d['received'] = _money(principal + fee);
       d['categoryId'] = origin['categoryId'];
-      if (to != null) r.deltas[to] = principal + fee;
+      final refundToCur = isForeignPocketRefund
+          ? ((d['settleCurrency'] as String?) ?? origFromSettle)
+          : 'CNY';
+      if (isForeignPocketRefund && refundToCur != 'CNY') {
+        d['settleCurrency'] = refundToCur;
+      } else {
+        d.remove('settleCurrency');
+      }
+      if (to != null && targetAcct != null) {
+        if (isForeignPocketRefund &&
+            refundToCur == origCur &&
+            (refundOrigMinor ?? 0) > 0) {
+          r.addPocket(
+            targetAcct['wallet'] as String,
+            origCur,
+            origDigits,
+            refundOrigMinor!,
+          );
+          if (fee > 0) r.deltas[to] = fee;
+        } else {
+          r.deltas[to] = principal + fee;
+        }
+      }
       if (parent['kind'] == 'merchant_topup') {
         final source = origin['toAccountId'] as String;
-        _account(source, day, historical: historical);
+        final sourceAcct = _account(source, day, historical: historical);
         d['fromAccountId'] = source;
-        r.deltas[source] = -principal;
+        if (isForeignPocketRefund &&
+            origToSettle == origCur &&
+            (refundOrigMinor ?? 0) > 0) {
+          d['toSettleCurrency'] = origToSettle;
+          r.addPocket(
+            sourceAcct['wallet'] as String,
+            origCur,
+            origDigits,
+            -refundOrigMinor!,
+          );
+        } else {
+          r.deltas[source] = -principal;
+        }
         r.add(_req(origin, 'categoryId'), -principal, view: 'cash');
         if (fee != 0) r.add(_req(_obj(origin['fee']), 'categoryId'), -fee);
       } else {
@@ -365,11 +494,20 @@ extension _Accounting on _Store {
         final digits = (curRow['digits'] as num).toInt();
         final deltaMinor = _minorForCurrency(d['delta'], digits, signed: true);
         r.addPocket(acct['wallet'] as String, cur, digits, deltaMinor);
-        final priced = _price({
-          'amount': _fmtDigits(deltaMinor.abs(), digits),
-          'currency': cur,
-        }, day);
-        r.principal = priced.cents ?? 0;
+        if (historical && d['principalCny'] != null) {
+          r.principal = _minor(d['principalCny'], zero: true);
+          d['principalCny'] = _money(r.principal);
+        } else {
+          final priced = _price({
+            'amount': _fmtDigits(deltaMinor.abs(), digits),
+            'currency': cur,
+          }, day);
+          r.principal = priced.cents ?? 0;
+          if (!historical || d['principalCny'] != null) {
+            d['principalCny'] = _money(r.principal);
+            if (priced.quote != null) d['fx'] = priced.quote;
+          }
+        }
         d['currency'] = cur;
       }
       for (final k in [
@@ -552,19 +690,97 @@ extension _Accounting on _Store {
       if (!['none', 'included', 'additional'].contains(mode)) {
         _invalid('fee.mode');
       }
-      r.fee = mode == 'none' ? 0 : _minor(fee['money']);
-      if (r.fee > 0) {
-        fee['categoryId'] ??= 'cat_fee';
-        final cat = _req(fee, 'categoryId');
-        _categoryCheck(cat, 'expense', historical: historical);
-        r.add(cat, r.fee);
+      int feeMinor = 0;
+      String feeCur = fromCur;
+      int feeDigits = fromDigits;
+      if (mode == 'none') {
+        r.fee = 0;
+        if (fee['money'] != null) {
+          final rawFeeCur =
+              ((fee['money'] is Map ? fee['money']['currency'] : null)
+                      as String?)
+                  ?.toUpperCase() ??
+              fromCur;
+          final dgt = (_currencyRow(rawFeeCur)['digits'] as num).toInt();
+          if (_minorForCurrency(fee['money'], dgt, zero: true) != 0) {
+            _invalid('fee.money');
+          }
+        }
+      } else {
+        final feeMoneyObj = _obj(fee['money']);
+        feeCur = (feeMoneyObj['currency'] as String?)?.toUpperCase() ?? fromCur;
+        feeDigits = (_currencyRow(feeCur)['digits'] as num).toInt();
+        feeMinor = _minorForCurrency(feeMoneyObj, feeDigits);
+        fee['money'] = _moneyCurrency(feeMinor, feeCur, feeDigits);
+        if (mode == 'included' && feeCur == fromCur && feeMinor >= fromMinor) {
+          _invalid('fee.money', '内扣手续费须小于卖出金额');
+        }
+        if (feeCur == 'CNY') {
+          r.fee = feeMinor;
+          fee.remove('cnyMoney');
+          fee.remove('fx');
+          fee.remove('rate');
+        } else if (fee['cnyMoney'] != null) {
+          r.fee = _minor(fee['cnyMoney'], zero: true);
+          fee['cnyMoney'] = _money(r.fee);
+          if (fee['fx'] == null && r.fee > 0) {
+            fee['fx'] = {
+              'source': 'actual',
+              'rate': _effective(r.fee, _fmtDigits(feeMinor, feeDigits)),
+            };
+          }
+          fee.remove('rate');
+        } else {
+          final feeRate = fee.remove('rate') as String?;
+          final pricedFee = _price(
+            {'amount': _fmtDigits(feeMinor, feeDigits), 'currency': feeCur},
+            day,
+            rate: feeRate,
+          );
+          if (pricedFee.cents == null) {
+            if (historical) {
+              r.fee = 0;
+            } else {
+              _fail(
+                'RATE_REQUIRED',
+                '手续费币种 $feeCur 暂无汇率，请先刷新汇率或填写折算人民币',
+              );
+            }
+          } else {
+            r.fee = pricedFee.cents!;
+            fee['cnyMoney'] = _money(r.fee);
+            if (pricedFee.quote != null) fee['fx'] = pricedFee.quote;
+          }
+        }
+        if (r.fee > 0) {
+          fee['categoryId'] ??= 'cat_fee';
+          final cat = _req(fee, 'categoryId');
+          _categoryCheck(cat, 'expense', historical: historical);
+          r.add(cat, r.fee);
+        }
       }
       d['fee'] = fee;
       if (fromCur == 'CNY') {
-        r.deltas[from] = (r.deltas[from] ?? 0) - fromMinor - r.fee;
+        r.deltas[from] = (r.deltas[from] ?? 0) - fromMinor;
       } else {
-        r.addPocket(fromAcct['wallet'] as String, fromCur, fromDigits, -fromMinor);
-        if (r.fee > 0) r.deltas[from] = (r.deltas[from] ?? 0) - r.fee;
+        r.addPocket(
+          fromAcct['wallet'] as String,
+          fromCur,
+          fromDigits,
+          -fromMinor,
+        );
+      }
+      if (mode == 'additional' && feeMinor > 0) {
+        if (feeCur == 'CNY') {
+          r.deltas[from] = (r.deltas[from] ?? 0) - feeMinor;
+        } else {
+          r.addPocket(
+            fromAcct['wallet'] as String,
+            feeCur,
+            feeDigits,
+            -feeMinor,
+          );
+        }
       }
       if (toCur == 'CNY') {
         r.deltas[to] = (r.deltas[to] ?? 0) + toMinor;
@@ -573,15 +789,28 @@ extension _Accounting on _Store {
       }
       if (fromCur == 'CNY') {
         r.principal = fromMinor;
+        d.remove('principalCny');
       } else if (toCur == 'CNY') {
         r.principal = toMinor;
+        d.remove('principalCny');
+      } else if (d['principalCny'] != null &&
+          (historical ||
+              (before != null &&
+                  jsonEncode(_sorted(before['fromMoney'])) ==
+                      jsonEncode(_sorted(d['fromMoney'])) &&
+                  before['occurredAt'] == d['occurredAt']))) {
+        r.principal = _minor(d['principalCny'], zero: true);
+        d['principalCny'] = _money(r.principal);
       } else {
-        r.principal =
-            _price({
-              'amount': _fmtDigits(fromMinor, fromDigits),
-              'currency': fromCur,
-            }, day).cents ??
-            0;
+        final priced = _price({
+          'amount': _fmtDigits(fromMinor, fromDigits),
+          'currency': fromCur,
+        }, day);
+        r.principal = priced.cents ?? 0;
+        if (!historical || d['principalCny'] != null) {
+          d['principalCny'] = _money(r.principal);
+          if (priced.quote != null) d['fx'] = priced.quote;
+        }
       }
       return r;
     }
@@ -651,7 +880,7 @@ extension _Accounting on _Store {
       [id, excluding],
     );
     final d = _decode(row['draft']);
-    return {
+    final base = <String, dynamic>{
       'originalId': id,
       'defaultAccountId': d['fromAccountId'],
       'refundedPrincipal': _money(used['p'] as int),
@@ -661,5 +890,54 @@ extension _Accounting on _Store {
       ),
       'remainingFee': _money((row['fee'] as int) - (used['f'] as int)),
     };
+    final origMoney = d['originalMoney'] is Map
+        ? Map<String, dynamic>.from(d['originalMoney'] as Map)
+        : null;
+    final origCur = (origMoney?['currency'] as String?)?.toUpperCase();
+    final fromSettle = (d['settleCurrency'] as String?)?.toUpperCase() ?? 'CNY';
+    final toSettle =
+        (d['toSettleCurrency'] as String?)?.toUpperCase() ??
+        (row['kind'] == 'merchant_topup' ? fromSettle : 'CNY');
+    if (origCur != null &&
+        origCur != 'CNY' &&
+        (fromSettle == origCur || toSettle == origCur)) {
+      final origDigits = (_currencyRow(origCur)['digits'] as num).toInt();
+      final origTotalMinor = _minorForCurrency(origMoney, origDigits);
+      final parentPrincipal = (row['principal'] as int);
+      var usedOrigMinor = 0;
+      for (final child in rows(
+        'SELECT draft,principal FROM transactions WHERE parent=? AND deleted=0 AND id IS NOT ?',
+        [id, excluding],
+      )) {
+        final cd = _decode(child['draft']);
+        final com = cd['originalMoney'];
+        if (com is Map &&
+            (com['currency'] as String?)?.toUpperCase() == origCur) {
+          usedOrigMinor += _minorForCurrency(com, origDigits, zero: true);
+        } else if (parentPrincipal > 0) {
+          usedOrigMinor += _rounded(
+            BigInt.from(child['principal'] as int) *
+                BigInt.from(origTotalMinor),
+            BigInt.from(parentPrincipal),
+          ).toInt();
+        }
+      }
+      if (usedOrigMinor > origTotalMinor) usedOrigMinor = origTotalMinor;
+      base['originalCurrency'] = origCur;
+      base['originalDigits'] = origDigits;
+      base['settleCurrency'] = fromSettle;
+      base['toSettleCurrency'] = toSettle;
+      base['refundedOriginalPrincipal'] = _moneyCurrency(
+        usedOrigMinor,
+        origCur,
+        origDigits,
+      );
+      base['remainingOriginalPrincipal'] = _moneyCurrency(
+        origTotalMinor - usedOrigMinor,
+        origCur,
+        origDigits,
+      );
+    }
+    return base;
   }
 }
