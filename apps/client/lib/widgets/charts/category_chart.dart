@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import '../../models/ledger_models.dart';
+import '../../state/ledger_controller.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/formatters.dart';
 import '../money_text.dart';
@@ -97,10 +98,10 @@ class _CategoryDonutChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final ctrl = LedgerScope.of(context);
     final lc = context.ledgerColors;
     final colors = [
-      for (int i = 0; i < items.length; i++)
-        _colorForItem(items[i], i),
+      for (int i = 0; i < items.length; i++) _colorForItem(items[i], i, ctrl),
     ];
     final top = items.first;
 
@@ -211,6 +212,7 @@ class _CategoryRankedList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final ctrl = LedgerScope.of(context);
     final lc = context.ledgerColors;
 
     return Column(
@@ -219,7 +221,7 @@ class _CategoryRankedList extends StatelessWidget {
           if (i > 0) const SizedBox(height: 10),
           _CategoryRow(
             item: items[i],
-            color: _colorForItem(items[i], i),
+            color: _colorForItem(items[i], i, ctrl),
             currency: currency,
             onTap: () => onTapCategory(items[i]),
             lc: lc,
@@ -247,6 +249,9 @@ class _CategoryRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final ctrl = LedgerScope.of(context);
+    final cat = ctrl.categoryById(item.categoryId);
+    final iconKey = item.icon ?? cat?.icon;
     final fraction = ((item.shareBps ?? 0) / 10000.0).clamp(0.0, 1.0);
 
     return InkWell(
@@ -266,7 +271,7 @@ class _CategoryRow extends StatelessWidget {
                     borderRadius: BorderRadius.circular(9),
                   ),
                   child: Icon(
-                    LedgerIcons.forCategory(item.icon, item.categoryId, item.kind),
+                    LedgerIcons.forCategory(iconKey, item.categoryId, item.kind),
                     color: color,
                     size: 17,
                   ),
@@ -296,7 +301,8 @@ class _CategoryRow extends StatelessWidget {
                   style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(width: 4),
-                Icon(Icons.chevron_right_rounded, size: 18, color: lc.textSecondary),
+                Icon(Icons.chevron_right_rounded,
+                    size: 18, color: lc.textSecondary),
               ],
             ),
             const SizedBox(height: 6),
@@ -352,7 +358,11 @@ class _DivergingBarList extends StatelessWidget {
               Expanded(
                 child: Text(
                   '存在退款冲减或净额为负的分类，已自动切换为正负条形图（避免环形图误导）。',
-                  style: TextStyle(fontSize: 12, color: lc.refund, fontWeight: FontWeight.w500),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: lc.refund,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
               ),
             ],
@@ -371,7 +381,7 @@ class _DivergingBarList extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          '${item.name}（${item.transactionCount} 笔）${item.archived ? " · 已归档" : ""}',
+                          '${item.name}（${item.transactionCount} 笔）',
                           style: const TextStyle(
                             fontSize: 13.5,
                             fontWeight: FontWeight.w600,
@@ -388,7 +398,8 @@ class _DivergingBarList extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: 4),
-                      Icon(Icons.chevron_right_rounded, size: 18, color: lc.textSecondary),
+                      Icon(Icons.chevron_right_rounded,
+                          size: 18, color: lc.textSecondary),
                     ],
                   ),
                   const SizedBox(height: 6),
@@ -397,7 +408,8 @@ class _DivergingBarList extends StatelessWidget {
                     child: LayoutBuilder(
                       builder: (context, c) {
                         final half = c.maxWidth / 2;
-                        final ratio = (item.chartValue.abs() / maxAbs).clamp(0.0, 1.0);
+                        final ratio =
+                            (item.chartValue.abs() / maxAbs).clamp(0.0, 1.0);
                         final barW = half * ratio;
                         return Stack(
                           children: [
@@ -411,7 +423,8 @@ class _DivergingBarList extends StatelessWidget {
                               left: half - 0.5,
                               top: 0,
                               bottom: 0,
-                              child: Container(width: 1, color: lc.textSecondary),
+                              child:
+                                  Container(width: 1, color: lc.textSecondary),
                             ),
                             if (item.isNegative)
                               Positioned(
@@ -458,9 +471,10 @@ class _DivergingBarList extends StatelessWidget {
   }
 }
 
-Color _colorForItem(CategoryStatItem item, int idx) {
-  if (item.color?.isNotEmpty == true) {
-    return LedgerIcons.parseColor(item.color);
+Color _colorForItem(CategoryStatItem item, int idx, LedgerController ctrl) {
+  final rawHex = item.color ?? ctrl.categoryById(item.categoryId)?.color;
+  if (rawHex != null && rawHex.isNotEmpty) {
+    return LedgerIcons.parseColor(rawHex);
   }
   final preset = LedgerIcons.defaultCategoryColor(item.categoryId, item.kind);
   if (preset != const Color(0xFF475569)) return preset;

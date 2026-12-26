@@ -1,0 +1,90 @@
+{
+  "save": {
+    "args": {
+      "operationId": "op_sub",
+      "name": "示例云服务",
+      "price": {
+        "currency": "USD",
+        "amount": "10.00"
+      },
+      "fromAccountId": "acct_bank",
+      "categoryId": "cat_service",
+      "startDate": "2026-12-20",
+      "mode": "auto_post",
+      "rate": "7.12"
+    },
+    "result": {
+      "price": {
+        "currency": "USD",
+        "amount": "10.00"
+      },
+      "startDate": "2026-12-20",
+      "reminderDays": 3,
+      "fromAccountId": "acct_bank",
+      "categoryId": "cat_service",
+      "ledgerId": "ledger_daily",
+      "lifetime": false,
+      "billingCycle": "recurring",
+      "rate": "7.12",
+      "id": "sub_example",
+      "name": "示例云服务",
+      "scheduleId": "sch_subscription",
+      "version": 1,
+      "status": "active",
+      "nextChargeDate": "2026-12-20",
+      "mode": "auto_post",
+      "rule": {
+        "frequency": "monthly",
+        "interval": 1,
+        "weekdays": [
+          7
+        ],
+        "shortMonth": "last_day",
+        "dayOfMonth": 20,
+        "month": 12,
+        "time": "09:00",
+        "offset": "+08:00",
+        "rateStrategy": "cached"
+      },
+      "remindOn": "2026-12-17"
+    }
+  },
+  "summary": {
+    "activeCount": 1,
+    "monthlyExpected": {
+      "amount": "71.20",
+      "currency": "CNY"
+    },
+    "annualExpected": {
+      "amount": "71.20",
+      "currency": "CNY"
+    },
+    "historicalPaid": {
+      "amount": "0.00",
+      "currency": "CNY"
+    },
+    "unconvertedCount": 0,
+    "monthlyUnconvertedCount": 0,
+    "estimates": [
+      {
+        "subscriptionId": "sub_example",
+        "price": {
+          "currency": "USD",
+          "amount": "10.00"
+        },
+        "quote": {
+          "code": "USD",
+          "date": "2026-12-19",
+          "source": "manual",
+          "rate": "7.12"
+        },
+        "monthlyCount": 1,
+        "annualCount": 1,
+        "unitCny": {
+          "amount": "71.20",
+          "currency": "CNY"
+        }
+      }
+    ]
+  }
+}

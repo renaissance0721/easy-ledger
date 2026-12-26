@@ -49,6 +49,7 @@
         "amount": "1.00",
         "currency": "CNY"
       },
+      "linkedLedgerIds": [],
       "received": {
         "amount": "19.00",
         "currency": "CNY"
@@ -128,6 +129,7 @@
         "ledgerId": "ledger_daily",
         "categoryId": "cat_topup"
       },
+      "displayTitle": "商家充值",
       "status": "posted",
       "syncState": "local_only",
       "businessDate": "2026-12-19",
@@ -156,10 +158,13 @@
           }
         }
       ],
+      "pocketChanges": [],
       "affectedAccountIds": [
         "acct_bank",
         "acct_shop"
       ],
+      "ledgerId": "ledger_daily",
+      "linkedLedgerIds": [],
       "affectedLedgerIds": [
         "ledger_daily"
       ],

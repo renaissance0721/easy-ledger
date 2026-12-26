@@ -1,5 +1,10 @@
 .dart_tool/
 /dist/
+/release/
+# Local sync server data
+/deploy/data/
+/server/data/
+/data/
 .packages
 build/
 coverage/
@@ -15,6 +20,12 @@ coverage/
 !.env.example
 *.jks
 *.keystore
+*.pfx
+*.p12
+*.dpapi
+*.key
+*.pk8
+*.pem
 key.properties
 .flutter-plugins-dependencies
 local.properties

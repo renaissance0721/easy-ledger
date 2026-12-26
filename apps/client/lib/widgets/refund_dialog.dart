@@ -4,6 +4,8 @@ import '../models/ledger_models.dart';
 import '../state/ledger_controller.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
+import 'amount_text_field.dart';
+import 'anchored_dropdown.dart';
 import 'money_text.dart';
 import 'state_views.dart';
 
@@ -48,7 +50,6 @@ class _RefundDialogState extends State<RefundDialog> {
 
   final _principalCtrl = TextEditingController();
   final _feeCtrl = TextEditingController();
-  final _titleCtrl = TextEditingController();
   final _noteCtrl = TextEditingController();
 
   String? _toAccountId;
@@ -65,9 +66,7 @@ class _RefundDialogState extends State<RefundDialog> {
   void initState() {
     super.initState();
     _occurredAt = DateTime.now();
-    _titleCtrl.text = widget.original.title != null && widget.original.title!.isNotEmpty
-        ? '${widget.original.title} 退款'
-        : '交易退款';
+    _noteCtrl.text = '${widget.original.displayTitle} 退款';
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _occurredAt = _initialRefundTime();
@@ -97,7 +96,6 @@ class _RefundDialogState extends State<RefundDialog> {
   void dispose() {
     _principalCtrl.dispose();
     _feeCtrl.dispose();
-    _titleCtrl.dispose();
     _noteCtrl.dispose();
     super.dispose();
   }
@@ -142,14 +140,14 @@ class _RefundDialogState extends State<RefundDialog> {
     }
   }
 
-  Future<void> _runPreview() async {
+  Future<bool> _runPreview() async {
     final ctrl = LedgerScope.of(context);
     final pText = _principalCtrl.text.trim();
     final fText = _feeCtrl.text.trim();
 
     if (pText.isEmpty && fText.isEmpty) {
       setState(() => _principalLimitError = '请输入退款本金或退还手续费金额');
-      return;
+      return false;
     }
 
     setState(() {
@@ -165,17 +163,18 @@ class _RefundDialogState extends State<RefundDialog> {
         if (pText.isNotEmpty) 'principal': {'amount': pText, 'currency': 'CNY'},
         if (fText.isNotEmpty) 'refundFee': {'amount': fText, 'currency': 'CNY'},
         if (_toAccountId != null) 'toAccountId': _toAccountId,
-        if (_titleCtrl.text.trim().isNotEmpty) 'title': _titleCtrl.text.trim(),
         if (_noteCtrl.text.trim().isNotEmpty) 'note': _noteCtrl.text.trim(),
       };
       final raw = await ctrl.ledger.call('refunds.preview', args);
-      if (!mounted) return;
+      if (!mounted) return false;
+      final pv = TransactionPreview.fromJson(raw);
       setState(() {
-        _preview = TransactionPreview.fromJson(raw);
+        _preview = pv;
         _pendingOpId = null;
       });
+      return pv.canCommit;
     } on LedgerException catch (e) {
-      if (!mounted) return;
+      if (!mounted) return false;
       if (e.code == 'REFUND_LIMIT_EXCEEDED') {
         final rp = (e.details['remainingPrincipal'] as Map?)?['amount'];
         final rf = (e.details['remainingFee'] as Map?)?['amount'];
@@ -186,12 +185,23 @@ class _RefundDialogState extends State<RefundDialog> {
       } else {
         setState(() => _inlineError = LedgerFormat.friendlyError(e));
       }
+      return false;
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(() => _inlineError = e.toString());
+      return false;
     } finally {
       if (mounted) setState(() => _previewing = false);
     }
+  }
+
+  Future<void> _saveDirectly() async {
+    if (_committing || _previewing) return;
+    if (_preview == null || !_preview!.canCommit) {
+      final ok = await _runPreview();
+      if (!ok || !mounted || _preview == null) return;
+    }
+    await _commit();
   }
 
   Future<void> _commit() async {
@@ -280,7 +290,7 @@ class _RefundDialogState extends State<RefundDialog> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('发起退款 / 部分退款'),
+        title: const Text('发起退款'),
         automaticallyImplyLeading: true,
       ),
       body: _loadingCtx
@@ -304,7 +314,7 @@ class _RefundDialogState extends State<RefundDialog> {
                                 const SizedBox(width: 8),
                                 Expanded(
                                   child: Text(
-                                    '原交易：${widget.original.title ?? LedgerFormat.txTypeLabel(widget.original.type)}',
+                                    '原交易：${widget.original.displayTitle}',
                                     style: const TextStyle(
                                         fontWeight: FontWeight.w700, fontSize: 14.5),
                                   ),
@@ -343,13 +353,6 @@ class _RefundDialogState extends State<RefundDialog> {
                                   ),
                               ],
                             ),
-                            const SizedBox(height: 10),
-                            Text(
-                              isPrepaidPurchase
-                                  ? '说明：预付服务退款将原路退回商家余额，冲减实际消费支出，不会记为普通收入。'
-                                  : '说明：退款在发生日冲减原分类支出，不会将退回款项错误计为收入。',
-                              style: TextStyle(fontSize: 12, color: lc.textSecondary),
-                            ),
                           ],
                         ),
                       ),
@@ -357,65 +360,73 @@ class _RefundDialogState extends State<RefundDialog> {
                     const SizedBox(height: 18),
 
                     // Principal refund amount
-                    TextField(
+                    AmountTextField(
                       controller: _principalCtrl,
-                      keyboardType:
-                          const TextInputType.numberWithOptions(decimal: true),
                       onChanged: (_) => _invalidatePreview(),
-                      decoration: InputDecoration(
-                        labelText: '退还本金（CNY）',
-                        prefixText: '¥ ',
-                        helperText:
-                            '最大可退 ${LedgerFormat.money(_ctx!.remainingPrincipal.amount)}',
-                        errorText: _principalLimitError,
-                        suffixIcon: TextButton(
-                          onPressed: () {
-                            _principalCtrl.text = _ctx!.remainingPrincipal.amount;
-                            _invalidatePreview();
-                          },
-                          child: const Text('全额'),
-                        ),
+                      labelText: '退还本金',
+                      hintText: '0.00',
+                      prefixText: '¥ ',
+                      helperText:
+                          '最大可退 ${LedgerFormat.money(_ctx!.remainingPrincipal.amount)}',
+                      errorText: _principalLimitError,
+                      suffixIcon: TextButton(
+                        onPressed: () {
+                          _principalCtrl.text = _ctx!.remainingPrincipal.amount;
+                          _invalidatePreview();
+                        },
+                        child: const Text('全额'),
                       ),
                     ),
 
                     if (!_ctx!.remainingFee.isZero) ...[
                       const SizedBox(height: 14),
-                      TextField(
+                      AmountTextField(
                         controller: _feeCtrl,
-                        keyboardType:
-                            const TextInputType.numberWithOptions(decimal: true),
                         onChanged: (_) => _invalidatePreview(),
-                        decoration: InputDecoration(
-                          labelText: '退还手续费（可选，CNY）',
-                          prefixText: '¥ ',
-                          helperText:
-                              '最大可退手续费 ${LedgerFormat.money(_ctx!.remainingFee.amount)}',
-                        ),
+                        labelText: '退还手续费',
+                        hintText: '0.00',
+                        prefixText: '¥ ',
+                        helperText:
+                            '最大可退 ${LedgerFormat.money(_ctx!.remainingFee.amount)}',
                       ),
                     ],
 
                     const SizedBox(height: 14),
-                    DropdownButtonFormField<String>(
-                      initialValue: candidateWallets.any((w) => w.accountId == _toAccountId)
-                          ? _toAccountId
-                          : null,
+                    AnchoredDropdownField<String>(
+                      value: _toAccountId == null &&
+                              widget.original.fromAccountId == null
+                          ? '__none__'
+                          : (candidateWallets
+                                  .any((w) => w.accountId == _toAccountId)
+                              ? _toAccountId
+                              : null),
+                      enabled: !isPrepaidPurchase,
                       decoration: InputDecoration(
-                        labelText: isPrepaidPurchase ? '退回商家账户（原路锁定）' : '退款收款账户',
+                        labelText: isPrepaidPurchase
+                            ? '退回不可提现余额账户（原路锁定）'
+                            : '退款收款账户',
                       ),
-                      items: candidateWallets
-                          .map(
-                            (w) => DropdownMenuItem(
-                              value: w.accountId,
-                              child: Text(
+                      options: [
+                        if (widget.original.fromAccountId == null &&
+                            !isPrepaidPurchase)
+                          const AnchoredOption(
+                            value: '__none__',
+                            label: '不关联账户（不入账任何钱包）',
+                          ),
+                        ...candidateWallets.map(
+                          (w) => AnchoredOption(
+                            value: w.accountId,
+                            label:
                                 '${w.name}（余额 ${LedgerFormat.money(w.balance.amount)}）',
-                              ),
-                            ),
-                          )
-                          .toList(),
+                          ),
+                        ),
+                      ],
                       onChanged: isPrepaidPurchase
                           ? null
                           : (v) {
-                              setState(() => _toAccountId = v);
+                              setState(
+                                () => _toAccountId = v == '__none__' ? null : v,
+                              );
                               _invalidatePreview();
                             },
                     ),
@@ -438,16 +449,10 @@ class _RefundDialogState extends State<RefundDialog> {
 
                     const SizedBox(height: 14),
                     TextField(
-                      controller: _titleCtrl,
-                      onChanged: (_) => _invalidatePreview(),
-                      decoration: const InputDecoration(labelText: '标题（可选）'),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
                       controller: _noteCtrl,
                       onChanged: (_) => _invalidatePreview(),
                       maxLines: 2,
-                      decoration: const InputDecoration(labelText: '备注（可选）'),
+                      decoration: const InputDecoration(labelText: '备注'),
                     ),
 
                     if (_inlineError != null) ...[
@@ -529,21 +534,21 @@ class _RefundDialogState extends State<RefundDialog> {
                                   ),
                                 ),
                               const Divider(height: 18),
-                              Row(
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Expanded(
-                                    child: Text(
-                                      '资金视图支出变化：${LedgerFormat.money(_preview!.reportImpact.cash.expenseDelta.amount, showPlus: true)}',
-                                      style: TextStyle(
-                                          fontSize: 12.5, color: lc.textSecondary),
-                                    ),
+                                  Text(
+                                    '资金收支变化：${LedgerFormat.money(_preview!.reportImpact.cash.expenseDelta.amount, showPlus: true)}',
+                                    style: TextStyle(
+                                        fontSize: 12.5,
+                                        color: lc.textSecondary),
                                   ),
-                                  Expanded(
-                                    child: Text(
-                                      '实际消费支出变化：${LedgerFormat.money(_preview!.reportImpact.consumption.expenseDelta.amount, showPlus: true)}',
-                                      style: TextStyle(
-                                          fontSize: 12.5, color: lc.textSecondary),
-                                    ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    '实际消费变化：${LedgerFormat.money(_preview!.reportImpact.consumption.expenseDelta.amount, showPlus: true)}',
+                                    style: TextStyle(
+                                        fontSize: 12.5,
+                                        color: lc.textSecondary),
                                   ),
                                 ],
                               ),
@@ -572,11 +577,9 @@ class _RefundDialogState extends State<RefundDialog> {
                         const SizedBox(width: 12),
                         Expanded(
                           child: FilledButton.icon(
-                            onPressed: (_preview != null &&
-                                    _preview!.canCommit &&
-                                    !_committing)
-                                ? _commit
-                                : null,
+                            onPressed: _committing || _previewing
+                                ? null
+                                : _saveDirectly,
                             icon: _committing
                                 ? const SizedBox(
                                     width: 16,

@@ -74,14 +74,35 @@
   "recent": [],
   "wallets": {
     "items": [],
+    "balance": {
+      "amount": "0.00",
+      "currency": "CNY"
+    },
     "available": {
       "amount": "0.00",
       "currency": "CNY"
     },
+    "pendingAmount": {
+      "amount": "0.00",
+      "currency": "CNY"
+    },
+    "pendingCount": 0,
+    "unpricedPendingCount": 0,
+    "availableComplete": true,
     "prepaid": {
       "amount": "0.00",
       "currency": "CNY"
     }
+  },
+  "pending": {
+    "pendingCount": 0,
+    "pendingAmount": {
+      "amount": "0.00",
+      "currency": "CNY"
+    },
+    "unpricedPendingCount": 0,
+    "availableComplete": true,
+    "unpriced": []
   },
   "upcoming": []
 }

@@ -1,0 +1,137 @@
+{
+  "save": {
+    "args": {
+      "name": "每三天买菜",
+      "startDate": "2026-12-16",
+      "frequency": "interval_days",
+      "interval": 3,
+      "mode": "pending_confirmation",
+      "operationId": "op_plan",
+      "draft": {
+        "type": "expense",
+        "categoryId": "cat_food",
+        "fromAccountId": "acct_bank",
+        "paid": {
+          "currency": "CNY",
+          "amount": "22.00"
+        }
+      }
+    },
+    "result": {
+      "id": "sch_example",
+      "name": "每三天买菜",
+      "version": 1,
+      "startDate": "2026-12-16",
+      "mode": "pending_confirmation",
+      "status": "active",
+      "draft": {
+        "type": "expense",
+        "fromAccountId": "acct_bank",
+        "categoryId": "cat_food",
+        "paid": {
+          "currency": "CNY",
+          "amount": "22.00"
+        },
+        "ledgerId": "ledger_daily"
+      },
+      "ledgerId": "ledger_daily",
+      "effectiveFrom": "2026-12-16",
+      "rule": {
+        "frequency": "interval_days",
+        "interval": 3,
+        "weekdays": [
+          3
+        ],
+        "shortMonth": "last_day",
+        "dayOfMonth": 16,
+        "month": 12,
+        "time": "09:00",
+        "offset": "+08:00",
+        "rateStrategy": "cached"
+      }
+    }
+  },
+  "syncDue": {
+    "posted": [],
+    "pending": [
+      {
+        "occurrenceId": "sch_example@2026-12-16",
+        "scheduleId": "sch_example",
+        "name": "每三天买菜",
+        "scheduledDate": "2026-12-16",
+        "mode": "pending_confirmation",
+        "time": "09:00",
+        "offset": "+08:00",
+        "status": "pending",
+        "version": 2,
+        "virtual": false,
+        "isOverdue": true,
+        "draft": {
+          "type": "expense",
+          "fromAccountId": "acct_bank",
+          "categoryId": "cat_food",
+          "paid": {
+            "currency": "CNY",
+            "amount": "22.00"
+          },
+          "ledgerId": "ledger_daily"
+        },
+        "reason": null,
+        "transactionId": null
+      },
+      {
+        "occurrenceId": "sch_example@2026-12-19",
+        "scheduleId": "sch_example",
+        "name": "每三天买菜",
+        "scheduledDate": "2026-12-19",
+        "mode": "pending_confirmation",
+        "time": "09:00",
+        "offset": "+08:00",
+        "status": "pending",
+        "version": 2,
+        "virtual": false,
+        "isOverdue": false,
+        "draft": {
+          "type": "expense",
+          "fromAccountId": "acct_bank",
+          "categoryId": "cat_food",
+          "paid": {
+            "currency": "CNY",
+            "amount": "22.00"
+          },
+          "ledgerId": "ledger_daily"
+        },
+        "reason": null,
+        "transactionId": null
+      }
+    ],
+    "overdue": [
+      {
+        "occurrenceId": "sch_example@2026-12-16",
+        "scheduleId": "sch_example",
+        "name": "每三天买菜",
+        "scheduledDate": "2026-12-16",
+        "mode": "pending_confirmation",
+        "time": "09:00",
+        "offset": "+08:00",
+        "status": "pending",
+        "version": 2,
+        "virtual": false,
+        "isOverdue": true,
+        "draft": {
+          "type": "expense",
+          "fromAccountId": "acct_bank",
+          "categoryId": "cat_food",
+          "paid": {
+            "currency": "CNY",
+            "amount": "22.00"
+          },
+          "ledgerId": "ledger_daily"
+        },
+        "reason": null,
+        "transactionId": null
+      }
+    ],
+    "postedCount": 0
+  }
+}

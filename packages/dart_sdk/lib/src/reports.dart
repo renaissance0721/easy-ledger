@@ -52,15 +52,29 @@ extension _Reports on _Store {
     );
   }
 
-  // Include zero-impact events in the history, but only matching report lines in category totals.
-  List<Json> _matching(Json p, {bool trash = false}) {
+  ({
+    String whereSql,
+    List<Object?> args,
+    String catFilter,
+    List<Object?> lineArgs,
+    String orderBy,
+    String query,
+    String? currencyFilter,
+  }) _buildMatchQuery(Json p, {bool trash = false}) {
     final view = p['view'] ?? 'cash';
     if (view != 'cash' && view != 'consumption') _invalid('view');
-    if (p['ledgerId'] != null && p['ledgerId'] != 'ledger_daily') {
-      _invalid('ledgerId');
-    }
     final filter = ['t.deleted=?'];
     final args = <Object?>[trash ? 1 : 0];
+    if (p['ledgerId'] != null && p['ledgerId'] != 'all') {
+      final lid = _req(p, 'ledgerId');
+      if (rows('SELECT 1 FROM ledgers WHERE id=?', [lid]).isEmpty) {
+        _invalid('ledgerId');
+      }
+      filter.add(
+        'EXISTS (SELECT 1 FROM transaction_ledgers tl WHERE tl.tx = t.id AND tl.ledger = ?)',
+      );
+      args.add(lid);
+    }
     for (final (key, col, op) in [
       ('startDate', 'business_day', '>='),
       ('endDateExclusive', 'business_day', '<'),
@@ -74,15 +88,59 @@ extension _Reports on _Store {
         args.add(v);
       }
     }
+    if (p['minAmount'] != null) {
+      final minVal = p['minAmount'] is Map
+          ? _minor(p['minAmount'], zero: true)
+          : _minor({
+              'amount': p['minAmount'].toString(),
+              'currency': 'CNY',
+            }, zero: true);
+      filter.add('ABS(t.principal) >= ?');
+      args.add(minVal);
+    }
+    if (p['maxAmount'] != null) {
+      final maxVal = p['maxAmount'] is Map
+          ? _minor(p['maxAmount'], zero: true)
+          : _minor({
+              'amount': p['maxAmount'].toString(),
+              'currency': 'CNY',
+            }, zero: true);
+      filter.add('ABS(t.principal) <= ?');
+      args.add(maxVal);
+    }
+    if (p['hasRefund'] == true) {
+      filter.add(
+        "(t.kind='refund' OR EXISTS(SELECT 1 FROM transactions c WHERE c.parent=t.id AND c.deleted=0))",
+      );
+    }
     for (final (key, col) in [
       ('accountId', 'a.id'),
       ('walletId', 'a.wallet'),
     ]) {
       if (p[key] != null) {
-        filter.add(
-          'EXISTS(SELECT 1 FROM wallet_entries we JOIN accounts a ON a.id=we.account WHERE we.tx=t.id AND $col=?)',
-        );
-        args.add(_req(p, key));
+        final target = _req(p, key);
+        if (key == 'walletId') {
+          filter.add(
+            '(EXISTS(SELECT 1 FROM wallet_entries we JOIN accounts a ON a.id=we.account WHERE we.tx=t.id AND a.wallet=?) OR EXISTS(SELECT 1 FROM wallet_pocket_entries pe WHERE pe.tx=t.id AND pe.wallet=?))',
+          );
+          args.add(target);
+          args.add(target);
+        } else {
+          filter.add(
+            '(EXISTS(SELECT 1 FROM wallet_entries we JOIN accounts a ON a.id=we.account WHERE we.tx=t.id AND $col=?) OR EXISTS(SELECT 1 FROM wallet_pocket_entries pe JOIN accounts a ON a.wallet=pe.wallet WHERE pe.tx=t.id AND $col=?))',
+          );
+          args.add(target);
+          args.add(target);
+        }
+      }
+    }
+    if (p['paymentChannelId'] != null) {
+      final chId = _req(p, 'paymentChannelId');
+      if (chId == 'direct') {
+        filter.add(r"json_extract(t.draft,'$.paymentChannelId') IS NULL");
+      } else {
+        filter.add(r"json_extract(t.draft,'$.paymentChannelId') = ?");
+        args.add(chId);
       }
     }
     final category = p['categoryId'];
@@ -94,26 +152,76 @@ extension _Reports on _Store {
       lineArgs.add(_req(p, 'categoryId'));
       filter.add('v.tx IS NOT NULL');
     }
+    final sort = (p['sort'] ?? 'time_desc') as String;
+    final orderBy = switch (sort) {
+      'time_desc' => 't.utc_us DESC,t.rowid DESC',
+      'time_asc' => 't.utc_us ASC,t.rowid ASC',
+      'amount_desc' => 'ABS(t.principal) DESC,t.utc_us DESC',
+      'amount_asc' => 'ABS(t.principal) ASC,t.utc_us DESC',
+      _ => _invalid('sort'),
+    };
     final q = (p['query'] as String? ?? '').trim().toLowerCase();
+    final currencyFilter = (p['currency'] as String?)?.trim().toUpperCase();
+    return (
+      whereSql: filter.join(' AND '),
+      args: args,
+      catFilter: catFilter,
+      lineArgs: lineArgs,
+      orderBy: orderBy,
+      query: q,
+      currencyFilter: currencyFilter,
+    );
+  }
+
+  // Include zero-impact events in the history, but only matching report lines in category totals.
+  List<Json> _matching(Json p, {bool trash = false}) {
+    final mq = _buildMatchQuery(p, trash: trash);
     final data = rows(
-      '''SELECT t.id,t.kind,t.business_day,t.draft,t.principal,t.fee,
+      '''SELECT t.id,t.kind,t.business_day,t.draft,t.principal,t.fee,t.ledger,
       COALESCE(v.expense,0) expense,COALESCE(v.income,0) income
       FROM transactions t LEFT JOIN (
         SELECT tx,SUM(CASE WHEN kind='expense' THEN amount ELSE 0 END) expense,
         SUM(CASE WHEN kind='income' THEN amount ELSE 0 END) income
-        FROM report_items WHERE view=? $catFilter GROUP BY tx
-      ) v ON v.tx=t.id WHERE ${filter.join(' AND ')} ORDER BY t.utc_us DESC,t.rowid DESC''',
-      [...lineArgs, ...args],
+        FROM report_items WHERE view=? ${mq.catFilter} GROUP BY tx
+      ) v ON v.tx=t.id WHERE ${mq.whereSql} ORDER BY ${mq.orderBy}''',
+      [...mq.lineArgs, ...mq.args],
     );
-    if (q.isEmpty) return data;
+    if (mq.query.isEmpty &&
+        (mq.currencyFilter == null || mq.currencyFilter!.isEmpty)) {
+      return data;
+    }
+    final catNames = mq.query.isEmpty
+        ? const <String, String>{}
+        : {
+            for (final c in rows('SELECT id,name FROM categories'))
+              c['id'] as String: (c['name'] as String).toLowerCase(),
+          };
     return data.where((r) {
       final d = _decode(r['draft']);
+      if (mq.currencyFilter != null && mq.currencyFilter!.isNotEmpty) {
+        final orig = d['originalMoney'] as Map?;
+        final origCode = (orig?['currency'] as String?)?.toUpperCase();
+        if (mq.currencyFilter == 'CNY') {
+          if (origCode != null && origCode != 'CNY') return false;
+        } else if (mq.currencyFilter == 'FOREIGN') {
+          if (origCode == null || origCode == 'CNY') return false;
+        } else {
+          if (origCode != mq.currencyFilter) return false;
+        }
+      }
+      if (mq.query.isEmpty) return true;
+      final catId = d['categoryId'] as String?;
+      if (catId != null && (catNames[catId]?.contains(mq.query) ?? false)) {
+        return true;
+      }
       return [
         d['title'],
         d['note'],
         d['merchant'],
         d['tags'],
-      ].whereType<Object>().any((s) => s.toString().toLowerCase().contains(q));
+      ].whereType<Object>().any(
+        (s) => s.toString().toLowerCase().contains(mq.query),
+      );
     }).toList();
   }
 
@@ -151,12 +259,144 @@ extension _Reports on _Store {
     if (limit < 1 || limit > 100 || offset == null || offset < 0) {
       _invalid('pagination');
     }
+
+    final mq = _buildMatchQuery(p, trash: trash);
+    final useSqlFastPath = mq.query.isEmpty &&
+        (mq.currencyFilter == null || mq.currencyFilter!.isEmpty);
+
+    if (useSqlFastPath) {
+      if (mq.catFilter.isEmpty) {
+        // Ultra-fast covering-index path (no full-table GROUP BY subquery!).
+        final pageIds = rows(
+          'SELECT t.id FROM transactions t WHERE ${mq.whereSql} ORDER BY ${mq.orderBy} LIMIT ? OFFSET ?',
+          [...mq.args, limit, offset],
+        ).map((r) => r['id'] as String).toList();
+        final pageTotals = <String, ({int expense, int income})>{};
+        if (pageIds.isNotEmpty) {
+          final placeholders = List.filled(pageIds.length, '?').join(',');
+          for (final r in rows(
+            '''SELECT tx,
+            SUM(CASE WHEN kind='expense' THEN amount ELSE 0 END) AS expense,
+            SUM(CASE WHEN kind='income' THEN amount ELSE 0 END) AS income
+            FROM report_items WHERE view=? AND tx IN ($placeholders) GROUP BY tx''',
+            [mq.lineArgs.first, ...pageIds],
+          )) {
+            pageTotals[r['tx'] as String] = (
+              expense: (r['expense'] as num).toInt(),
+              income: (r['income'] as num).toInt(),
+            );
+          }
+        }
+        final countAgg = one(
+          '''SELECT COUNT(*) AS totalCount,
+          COALESCE(SUM(CASE WHEN t.kind!='adjustment' THEN 1 ELSE 0 END), 0) AS txCount,
+          COUNT(DISTINCT CASE WHEN t.kind!='adjustment' THEN t.business_day END) AS recordedDays
+          FROM transactions t WHERE ${mq.whereSql}''',
+          mq.args,
+        );
+        final totalCount = (countAgg['totalCount'] as num).toInt();
+        int exp = 0;
+        int inc = 0;
+        if (!trash && p['skipSummary'] != true) {
+          final sumAgg = one(
+            '''SELECT
+            COALESCE(SUM(CASE WHEN r.kind='expense' THEN r.amount ELSE 0 END), 0) AS expense,
+            COALESCE(SUM(CASE WHEN r.kind='income' THEN r.amount ELSE 0 END), 0) AS income
+            FROM report_items r JOIN transactions t ON t.id=r.tx
+            WHERE r.view=? AND t.kind!='adjustment' AND ${mq.whereSql}''',
+            [mq.lineArgs.first, ...mq.args],
+          );
+          exp = (sumAgg['expense'] as num).toInt();
+          inc = (sumAgg['income'] as num).toInt();
+        }
+        final details = _batchDetails(pageIds);
+        return {
+          'items': [
+            for (final id in pageIds)
+              {
+                ...details[id]!,
+                'matchedExpense': _fmt(pageTotals[id]?.expense ?? 0),
+                'matchedIncome': _fmt(pageTotals[id]?.income ?? 0),
+              },
+          ],
+          'totalCount': totalCount,
+          'nextCursor': offset >= totalCount - limit
+              ? null
+              : '$revision:${offset + limit}',
+          if (!trash && p['skipSummary'] != true)
+            'summary': {
+              'currency': 'CNY',
+              'expense': _fmt(exp),
+              'income': _fmt(inc),
+              'net': _fmt(inc - exp),
+              'transactionCount': (countAgg['txCount'] as num).toInt(),
+              'recordedDays': (countAgg['recordedDays'] as num).toInt(),
+            },
+        };
+      }
+
+      // Fast SQL path with category filter: compute totals via lightweight SQL aggregate and fetch
+      // only the current page's IDs (zero full-table draft JSON transfer!).
+      final fromClause = '''FROM transactions t LEFT JOIN (
+        SELECT tx,SUM(CASE WHEN kind='expense' THEN amount ELSE 0 END) expense,
+        SUM(CASE WHEN kind='income' THEN amount ELSE 0 END) income
+        FROM report_items WHERE view=? ${mq.catFilter} GROUP BY tx
+      ) v ON v.tx=t.id WHERE ${mq.whereSql}''';
+      final agg = one(
+        '''SELECT COUNT(*) AS totalCount,
+        COALESCE(SUM(CASE WHEN t.kind!='adjustment' THEN 1 ELSE 0 END), 0) AS txCount,
+        COUNT(DISTINCT CASE WHEN t.kind!='adjustment' THEN t.business_day END) AS recordedDays,
+        COALESCE(SUM(CASE WHEN t.kind!='adjustment' THEN COALESCE(v.expense,0) ELSE 0 END), 0) AS expense,
+        COALESCE(SUM(CASE WHEN t.kind!='adjustment' THEN COALESCE(v.income,0) ELSE 0 END), 0) AS income
+        $fromClause''',
+        [...mq.lineArgs, ...mq.args],
+      );
+      final totalCount = (agg['totalCount'] as num).toInt();
+      final pageRows = rows(
+        '''SELECT t.id, COALESCE(v.expense,0) expense, COALESCE(v.income,0) income
+        $fromClause ORDER BY ${mq.orderBy} LIMIT ? OFFSET ?''',
+        [...mq.lineArgs, ...mq.args, limit, offset],
+      );
+      final details = _batchDetails([
+        for (final r in pageRows) r['id'] as String,
+      ]);
+      final exp = (agg['expense'] as num).toInt();
+      final inc = (agg['income'] as num).toInt();
+      return {
+        'items': [
+          for (final r in pageRows)
+            {
+              ...details[r['id'] as String]!,
+              'matchedExpense': _fmt(r['expense'] as int),
+              'matchedIncome': _fmt(r['income'] as int),
+            },
+        ],
+        'totalCount': totalCount,
+        'nextCursor': offset >= totalCount - limit
+            ? null
+            : '$revision:${offset + limit}',
+        if (!trash)
+          'summary': {
+            'currency': 'CNY',
+            'expense': _fmt(exp),
+            'income': _fmt(inc),
+            'net': _fmt(inc - exp),
+            'transactionCount': (agg['txCount'] as num).toInt(),
+            'recordedDays': (agg['recordedDays'] as num).toInt(),
+          },
+      };
+    }
+
     final list = _matching(p, trash: trash);
+    final pageSlice = list.skip(offset).take(limit).toList();
+    final details = _batchDetails([
+      for (final r in pageSlice) r['id'] as String,
+    ]);
     return {
       'items': [
-        for (final r in list.skip(offset).take(limit))
+        for (final r in pageSlice)
           {
-            ...detail(r['id'] as String),
+            ...details[r['id'] as String]!,
             'matchedExpense': _fmt(r['expense'] as int),
             'matchedIncome': _fmt(r['income'] as int),
           },
@@ -254,6 +494,10 @@ extension _Reports on _Store {
       final cats = rows('SELECT * FROM categories');
       final names = {for (final c in cats) c['id']: c};
       final display = {for (final c in cats) c['id']: _decode(c['meta'])};
+      final rollup = p['groupBy'] == 'parent';
+      if (![null, 'parent', 'category'].contains(p['groupBy'])) {
+        _invalid('groupBy');
+      }
       bool matches(String id) {
         String? k = id;
         while (k != null) {
@@ -268,8 +512,13 @@ extension _Reports on _Store {
        WHERE i.view=? AND t.business_day>=? AND t.business_day<?''',
         [view, _date(range.start), _date(range.cut)],
       )) {
-        final id = line['category'] as String;
+        var id = line['category'] as String;
         if (!selected.contains(line['tx']) || !matches(id)) continue;
+        if (rollup) {
+          while (names[id]!['parent'] != null && id != p['categoryId']) {
+            id = names[id]!['parent'] as String;
+          }
+        }
         sums[id] = (sums[id] ?? 0) + (line['amount'] as int);
         (counts[id] ??= {}).add(line['tx'] as String);
       }
@@ -311,16 +560,104 @@ extension _Reports on _Store {
     return result;
   }
 
+  Json compareReport(Json p) {
+    final period = (p['period'] ?? 'month') as String;
+    final asOf = _day((p['asOfDate'] ?? today) as String);
+    final anchor = _day((p['anchorDate'] ?? _date(asOf)) as String);
+    final curr = report('reports.categories', p);
+
+    final Json prevParams = {...p};
+    if (period == 'day') {
+      final prevAnchor = anchor.subtract(const Duration(days: 1));
+      prevParams['anchorDate'] = _date(prevAnchor);
+      prevParams['asOfDate'] = _date(prevAnchor);
+    } else if (period == 'week') {
+      final prevAnchor = anchor.subtract(const Duration(days: 7));
+      final first = (p['weekStartsOn'] ?? 1) as int;
+      final prevStart = prevAnchor.subtract(
+        Duration(days: (prevAnchor.weekday - first) % 7),
+      );
+      final prevEndIncl = prevStart.add(const Duration(days: 6));
+      prevParams['anchorDate'] = _date(prevAnchor);
+      prevParams['asOfDate'] = _date(prevEndIncl);
+    } else if (period == 'month') {
+      final prevStart = DateTime.utc(anchor.year, anchor.month - 1, 1);
+      final prevEndIncl = DateTime.utc(anchor.year, anchor.month, 0);
+      prevParams['anchorDate'] = _date(prevStart);
+      prevParams['asOfDate'] = _date(prevEndIncl);
+    } else if (period == 'year') {
+      final prevStart = DateTime.utc(anchor.year - 1, 1, 1);
+      final prevEndIncl = DateTime.utc(anchor.year - 1, 12, 31);
+      prevParams['anchorDate'] = _date(prevStart);
+      prevParams['asOfDate'] = _date(prevEndIncl);
+    } else {
+      final r = range(p);
+      final span = r.end.difference(r.start).inDays;
+      final prevStart = r.start.subtract(Duration(days: span));
+      prevParams['startDate'] = _date(prevStart);
+      prevParams['endDateExclusive'] = _date(r.start);
+      prevParams['asOfDate'] = _date(r.start.subtract(const Duration(days: 1)));
+    }
+    final prev = report('reports.categories', prevParams);
+
+    int cents(String s) =>
+        _minor({'amount': s, 'currency': 'CNY'}, signed: true, zero: true);
+    int? changeBps(int c, int pr) {
+      if (pr == 0) return null;
+      return ((BigInt.from(c - pr) * BigInt.from(10000)) ~/
+              BigInt.from(pr.abs()))
+          .toInt();
+    }
+
+    final cExp = cents(curr['expense'] as String);
+    final pExp = cents(prev['expense'] as String);
+    final cInc = cents(curr['income'] as String);
+    final pInc = cents(prev['income'] as String);
+
+    final prevCatMap = <String, int>{
+      for (final it in (prev['items'] as List))
+        it['categoryId'] as String: cents(it['amount'] as String),
+    };
+    final mergedCats = <Json>[
+      for (final it in (curr['items'] as List))
+        () {
+          final cid = it['categoryId'] as String;
+          final ca = cents(it['amount'] as String);
+          final pa = prevCatMap[cid] ?? 0;
+          return {
+            ...(it as Json),
+            'previousAmount': _fmt(pa),
+            'deltaAmount': _fmt(ca - pa),
+            'changeBps': changeBps(ca, pa),
+          };
+        }(),
+    ];
+
+    return {
+      'current': curr,
+      'previous': prev,
+      'expenseDelta': _fmt(cExp - pExp),
+      'incomeDelta': _fmt(cInc - pInc),
+      'netDelta': _fmt((cInc - cExp) - (pInc - pExp)),
+      'expenseChangeBps': changeBps(cExp, pExp),
+      'incomeChangeBps': changeBps(cInc, pInc),
+      'categories': mergedCats,
+    };
+  }
+
   Json dashboard(Json p) {
     final today = (p['asOfDate'] ?? this.today) as String;
+    final ledgerId = p['ledgerId'];
     final opts = {
       'view': p['view'] ?? 'cash',
       'asOfDate': today,
       'anchorDate': today,
       'weekStartsOn': p['weekStartsOn'] ?? 1,
+      if (ledgerId != null && ledgerId != 'all') 'ledgerId': ledgerId,
     };
     final history = search({
       'view': opts['view'],
+      if (ledgerId != null && ledgerId != 'all') 'ledgerId': ledgerId,
       'endDateExclusive': _date(_day(today).add(const Duration(days: 1))),
       'limit': 5,
     });
@@ -330,7 +667,10 @@ extension _Reports on _Store {
       'allTime': history['summary'],
       'recent': history['items'],
       'wallets': walletList({}),
-      'upcoming': [],
+      'pending': pendingList('pending.summary', {
+        if (ledgerId != null && ledgerId != 'all') 'ledgerId': ledgerId,
+      }),
+      'upcoming': calendar({...opts, 'openOnly': true}),
     };
   }
 }

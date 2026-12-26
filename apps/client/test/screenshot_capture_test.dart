@@ -3,9 +3,11 @@ import 'dart:ui' as ui;
 
 import 'package:easy_ledger/easy_ledger.dart';
 import 'package:easy_ledger_client/app.dart';
+import 'package:easy_ledger_client/models/ledger_models.dart';
 import 'package:easy_ledger_client/pages/adaptive_shell.dart';
 import 'package:easy_ledger_client/pages/transaction_form_page.dart';
 import 'package:easy_ledger_client/state/ledger_controller.dart';
+import 'package:easy_ledger_client/widgets/amount_text_field.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -84,18 +86,15 @@ Future<void> _captureBoundary(
 }
 
 void main() {
-  testWidgets('Capture Windows & Android screenshots for frontend handoff',
+  testWidgets(
+      'Capture Round-2 Windows & Android screenshots for all 4 major upgrades',
       (tester) async {
     final fontFamily = await tester.runAsync(_loadRealFonts);
     final outDir = p.normalize(
       p.join(Directory.current.path, '..', '..', 'docs', 'screenshots'),
     );
 
-    // --- 1. Windows Desktop (1280x800) seeded flow ---
-    tester.view.physicalSize = const Size(1280, 800);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
-
+    // Prepare rich showcase ledger covering all 4 new capabilities + A01 dual-view data
     final ctrl = await tester.runAsync(() async {
       final c = LedgerController();
       final sdk = await EasyLedger.mock(seeded: true, today: '2026-12-19');
@@ -104,141 +103,184 @@ void main() {
         mode: StorageMode.demoSeeded,
         fixedToday: '2026-12-19',
       );
+      final bankAcct = c.wallets!.items.firstWhere((w) => !w.prepaid).accountId;
+
+      // Add sub-categories under 餐饮
+      final breakfast = await c.ledger.call('categories.save', {
+        'operationId': EasyLedger.operationId(),
+        'name': '早餐',
+        'kind': 'expense',
+        'parentId': 'cat_food',
+        'icon': 'coffee',
+        'color': '#EA580C',
+      });
+      await c.ledger.call('categories.save', {
+        'operationId': EasyLedger.operationId(),
+        'name': '午餐',
+        'kind': 'expense',
+        'parentId': 'cat_food',
+        'icon': 'cat_food',
+        'color': '#EA580C',
+      });
+      await c.ledger.call('categories.save', {
+        'operationId': EasyLedger.operationId(),
+        'name': '咖啡饮品',
+        'kind': 'expense',
+        'parentId': 'cat_food',
+        'icon': 'coffee',
+        'color': '#D97706',
+      });
+
+      // Post ¥2 directly on 餐饮 (包子) + ¥8 on 早餐 (empty note -> displays 早餐)
+      final pv1 = await c.ledger.call('transactions.preview', {
+        'type': 'expense',
+        'occurredAt': '2026-12-19T08:00:00+08:00',
+        'fromAccountId': bankAcct,
+        'categoryId': 'cat_food',
+        'note': '包子',
+        'paid': {'amount': '2.00', 'currency': 'CNY'},
+      });
+      await c.ledger.call('transactions.commit', {
+        'previewId': pv1['previewId'],
+        'operationId': EasyLedger.operationId(),
+      });
+      final pv2 = await c.ledger.call('transactions.preview', {
+        'type': 'expense',
+        'occurredAt': '2026-12-19T08:30:00+08:00',
+        'fromAccountId': bankAcct,
+        'categoryId': breakfast['id'],
+        'paid': {'amount': '8.00', 'currency': 'CNY'},
+      });
+      await c.ledger.call('transactions.commit', {
+        'previewId': pv2['previewId'],
+        'operationId': EasyLedger.operationId(),
+      });
+
+      // Create pending USD 10 * 7.12 = 71.20 (open), unpriced USD 15 (open), and settled CNY 22->23.50
+      await c.createPending({
+        'operationId': EasyLedger.operationId(),
+        'fromAccountId': bankAcct,
+        'categoryId': 'cat_service',
+        'orderedAt': '2026-12-19T12:00:00+08:00',
+        'note': 'Steam 游戏预购',
+        'originalMoney': {'currency': 'USD', 'amount': '10.00'},
+        'rate': '7.12',
+      });
+      await c.createPending({
+        'operationId': EasyLedger.operationId(),
+        'fromAccountId': bankAcct,
+        'categoryId': 'cat_travel',
+        'orderedAt': '2026-12-19T13:00:00+08:00',
+        'note': '境外酒店预授权',
+        'originalMoney': {'currency': 'USD', 'amount': '15.00'},
+        'unpriced': true,
+      });
+      final toSettle = await c.createPending({
+        'operationId': EasyLedger.operationId(),
+        'fromAccountId': bankAcct,
+        'categoryId': 'cat_food',
+        'orderedAt': '2026-12-19T11:30:00+08:00',
+        'note': '外卖拼单',
+        'estimatedPaid': {'currency': 'CNY', 'amount': '22.00'},
+      });
+      final pvSettle = await c.previewSettlement(
+        id: toSettle.id,
+        expectedVersion: toSettle.version,
+        settledAt: '2026-12-19T12:15:00+08:00',
+        paid: const MoneyValue(amount: '23.50'),
+      );
+      await c.settlePending(
+        id: toSettle.id,
+        expectedVersion: toSettle.version,
+        previewId: pvSettle.preview.previewId,
+        operationId: EasyLedger.operationId(),
+      );
+      await c.refreshAll();
       return c;
     });
     addTearDown(() async => tester.runAsync(() => ctrl!.ledger.close()));
 
-    final boundaryKey = GlobalKey();
+    // === 1. WINDOWS DESKTOP (1280x800) ===
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final winKey = GlobalKey();
     await tester.pumpWidget(
       RepaintBoundary(
-        key: boundaryKey,
+        key: winKey,
         child: EasyLedgerApp(
           controller: ctrl!,
           onSwitchToLocalFile: () async {},
+          initialRoute: AppRoute.wallets,
           fontFamily: fontFamily,
         ),
       ),
     );
     await _settleIsolate(tester);
 
-    // 01: Windows Dashboard (Cash view)
+    // R2-01: Windows Wallets (balance, pending, available + unpriced warning)
     await _captureBoundary(
       tester,
-      boundaryKey,
-      p.join(outDir, '01_windows_dashboard_cash.png'),
+      winKey,
+      p.join(outDir, 'r2_01_windows_wallets_pending.png'),
     );
 
-    // 02: Windows Wallets & Opening Balance
-    await tester.tap(find.text('钱包账户').first);
-    await _captureBoundary(
-      tester,
-      boundaryKey,
-      p.join(outDir, '02_windows_wallets.png'),
-    );
-
-    // 03: Windows Transactions Master-Detail (select 数字服务 showing refund quota)
-    await tester.tap(find.text('交易明细').first);
+    // R2-02: Windows Collapsible Categories (expand 餐饮)
+    await tester.tap(find.text('分类管理').first);
     await _settleIsolate(tester);
-    await tester.tap(find.text('数字服务').first);
+    await tester.tap(find.text('餐饮').first);
     await _captureBoundary(
       tester,
-      boundaryKey,
-      p.join(outDir, '03_windows_detail_refund_quota.png'),
+      winKey,
+      p.join(outDir, 'r2_02_windows_categories_tree.png'),
     );
 
-    // 04: Windows Dual-View Reports (Cash view)
-    await tester.tap(find.text('双视图统计').first);
+    // R2-03: Windows Pending Charges page (all status / open pending)
+    await tester.tap(find.text('待扣款').first);
     await _captureBoundary(
       tester,
-      boundaryKey,
-      p.join(outDir, '04_windows_reports_cash.png'),
+      winKey,
+      p.join(outDir, 'r2_03_windows_pending_manage.png'),
     );
 
-    // 05: Windows Dual-View Reports (Consumption view)
-    await tester.tap(find.text('实际消费').first);
-    await _captureBoundary(
-      tester,
-      boundaryKey,
-      p.join(outDir, '05_windows_reports_consumption.png'),
-    );
-
-    // 05b: Scroll down to capture Category Donut + Ranked Breakdown
+    // R2-04: Windows Reports parent rollup (餐饮 rolled up)
+    await tester.tap(find.text('图表统计').first);
+    await _settleIsolate(tester);
     await tester.drag(find.byType(ListView).last, const Offset(0, -340));
     await _captureBoundary(
       tester,
-      boundaryKey,
-      p.join(outDir, '05b_windows_reports_categories.png'),
+      winKey,
+      p.join(outDir, 'r2_04_windows_reports_parent_rollup.png'),
     );
 
-    // 06: Windows Top-up Form with Live Engine Preview
+    // R2-05: Windows Redesigned Quick Transaction Form (Left Details | Right Category Grid with inline 早餐)
     await tester.tap(find.text('记一笔').first);
     await _settleIsolate(tester);
-    await tester.tap(find.text('商家充值').first);
-    await _settleIsolate(tester);
     await tester.enterText(
-      find.widgetWithText(TextField, '钱包实扣总额（CNY）'),
-      '20.00',
+      find.widgetWithText(AmountTextField, '实付金额'),
+      '12.50',
     );
-    await tester.tap(find.text('内扣手续费 (included)'));
-    await _settleIsolate(tester);
+    await tester.pump();
     await tester.enterText(
-      find.widgetWithText(TextField, '手续费金额（CNY）'),
-      '1.00',
+      find.widgetWithText(TextField, '备注'),
+      '豆浆油条',
     );
-    final formList = find.descendant(
-      of: find.byType(TransactionFormPage),
-      matching: find.byType(ListView),
-    );
-    await tester.drag(formList, const Offset(0, -450));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('预览入账影响'));
-    await _settleIsolate(tester);
-    await tester.drag(formList, const Offset(0, -350));
-    await tester.pumpAndSettle();
+    await tester.pump();
     await _captureBoundary(
       tester,
-      boundaryKey,
-      p.join(outDir, '06_windows_topup_preview.png'),
+      winKey,
+      p.join(outDir, 'r2_05_windows_quick_form_split.png'),
     );
 
-    // 07: Windows Empty Ledger Onboarding State
-    final emptyCtrl = await tester.runAsync(() async {
-      final c = LedgerController();
-      final sdk = await EasyLedger.mock(seeded: false, today: '2026-12-19');
-      await c.attachLedger(
-        sdk,
-        mode: StorageMode.demoEmpty,
-        fixedToday: '2026-12-19',
-      );
-      return c;
-    });
-    addTearDown(() async => tester.runAsync(() => emptyCtrl!.ledger.close()));
-    final emptyKey = GlobalKey();
-    await tester.pumpWidget(
-      RepaintBoundary(
-        key: emptyKey,
-        child: EasyLedgerApp(
-          controller: emptyCtrl!,
-          onSwitchToLocalFile: () async {},
-          fontFamily: fontFamily,
-        ),
-      ),
-    );
-    await _captureBoundary(
-      tester,
-      emptyKey,
-      p.join(outDir, '07_windows_empty_onboarding.png'),
-    );
-
-    // --- 2. Android Mobile Portrait (390x844) ---
+    // === 2. ANDROID MOBILE PORTRAIT (390x844) ===
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
 
-    await tester.runAsync(() => ctrl.setView('cash'));
-    final mobileKey = GlobalKey();
+    final mobKey = GlobalKey();
     await tester.pumpWidget(
       RepaintBoundary(
-        key: mobileKey,
+        key: mobKey,
         child: EasyLedgerApp(
           controller: ctrl,
           onSwitchToLocalFile: () async {},
@@ -247,30 +289,34 @@ void main() {
         ),
       ),
     );
+    await _settleIsolate(tester);
 
-    // 08: Android Mobile Dashboard
+    // R2-06: Android Dashboard with Pending Quick Bar & Available Balance
     await _captureBoundary(
       tester,
-      mobileKey,
-      p.join(outDir, '08_android_dashboard.png'),
+      mobKey,
+      p.join(outDir, 'r2_06_android_dashboard_pending.png'),
     );
 
-    // 09: Android Mobile Reports (Consumption View, Dark Theme)
-    ctrl.setThemeMode(ThemeMode.dark);
-    await tester.runAsync(() => ctrl.setView('consumption'));
-    await tester.tap(find.text('统计'));
+    // R2-07: Android Redesigned Quick Transaction Form (4-col Category Grid + inline 餐饮->早餐 + Bottom Keypad)
+    await tester.tap(find.byKey(const Key('mobile_quick_add_btn')));
+    await _settleIsolate(tester);
+    await tester.tap(find.text('1').last);
+    await tester.tap(find.text('2').last);
+    await tester.tap(find.text('.').last);
+    await tester.tap(find.text('5').last);
     await _captureBoundary(
       tester,
-      mobileKey,
-      p.join(outDir, '09_android_reports_dark.png'),
+      mobKey,
+      p.join(outDir, 'r2_07_android_quick_form_keypad.png'),
     );
 
     expect(
-      File(p.join(outDir, '01_windows_dashboard_cash.png')).existsSync(),
+      File(p.join(outDir, 'r2_01_windows_wallets_pending.png')).existsSync(),
       isTrue,
     );
     expect(
-      File(p.join(outDir, '09_android_reports_dark.png')).existsSync(),
+      File(p.join(outDir, 'r2_07_android_quick_form_keypad.png')).existsSync(),
       isTrue,
     );
     expect(TransactionFormPage, isNotNull);

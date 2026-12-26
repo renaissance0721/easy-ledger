@@ -6,22 +6,42 @@ import '../state/ledger_controller.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
 import 'ai_placeholder_widgets.dart';
+import 'app_toast.dart';
 import 'money_text.dart';
 import 'refund_dialog.dart';
 import 'state_views.dart';
 
 /// Full-screen detail page wrapper for Android / narrow screens.
-class TransactionDetailPage extends StatelessWidget {
+class TransactionDetailPage extends StatefulWidget {
   final String transactionId;
 
   const TransactionDetailPage({super.key, required this.transactionId});
 
   @override
+  State<TransactionDetailPage> createState() => _TransactionDetailPageState();
+}
+
+class _TransactionDetailPageState extends State<TransactionDetailPage> {
+  final _paneKey = GlobalKey<TransactionDetailPaneState>();
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('交易详情')),
+      appBar: AppBar(
+        title: const Text('交易详情'),
+        actions: [
+          IconButton(
+            key: const Key('tx_detail_refresh_btn'),
+            tooltip: '刷新详情',
+            onPressed: () => _paneKey.currentState?.refresh(),
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+          const SizedBox(width: 4),
+        ],
+      ),
       body: TransactionDetailPane(
-        transactionId: transactionId,
+        key: _paneKey,
+        transactionId: widget.transactionId,
         onNavigateToTransaction: (id) {
           Navigator.of(context).push(
             MaterialPageRoute(
@@ -35,6 +55,7 @@ class TransactionDetailPage extends StatelessWidget {
 }
 
 /// Reusable detail panel for both Windows side-by-side detail and Android full page.
+/// Hides all internal IDs, versions, and technical status codes.
 class TransactionDetailPane extends StatefulWidget {
   final String transactionId;
   final VoidCallback? onMutated;
@@ -48,20 +69,24 @@ class TransactionDetailPane extends StatefulWidget {
   });
 
   @override
-  State<TransactionDetailPane> createState() => _TransactionDetailPaneState();
+  State<TransactionDetailPane> createState() => TransactionDetailPaneState();
 }
 
-class _TransactionDetailPaneState extends State<TransactionDetailPane> {
+class TransactionDetailPaneState extends State<TransactionDetailPane> {
   TransactionRecord? _tx;
-  RefundContextData? _refundCtx;
   bool _loading = true;
   bool _busy = false;
   Object? _error;
+  int _lastRev = -1;
 
   @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final rev = LedgerScope.of(context).dataRevision;
+    if (_lastRev != rev) {
+      _lastRev = rev;
+      _load();
+    }
   }
 
   @override
@@ -72,9 +97,15 @@ class _TransactionDetailPaneState extends State<TransactionDetailPane> {
     }
   }
 
-  Future<void> _load() async {
+  Future<void> refresh() async {
+    final ctrl = LedgerScope.of(context);
+    await ctrl.refreshAll();
     if (!mounted) return;
-    final id = widget.transactionId;
+    _lastRev = ctrl.dataRevision;
+    await _load();
+  }
+
+  Future<void> _load() async {
     final ctrl = LedgerScope.of(context);
     setState(() {
       _loading = true;
@@ -85,15 +116,13 @@ class _TransactionDetailPaneState extends State<TransactionDetailPane> {
         'id': widget.transactionId,
       });
       final record = TransactionRecord.fromJson(raw);
-      final contextData = raw['refundContext'] as Json?;
-      if (!mounted || id != widget.transactionId) return;
+      if (!mounted) return;
       setState(() {
         _tx = record;
-        _refundCtx = contextData == null ? null : RefundContextData.fromJson(contextData);
         _loading = false;
       });
     } catch (e) {
-      if (!mounted || id != widget.transactionId) return;
+      if (!mounted) return;
       setState(() {
         _error = e;
         _loading = false;
@@ -112,6 +141,15 @@ class _TransactionDetailPaneState extends State<TransactionDetailPane> {
     if (saved != null && mounted) {
       await _load();
       widget.onMutated?.call();
+      if (!mounted) return;
+      AppToast.show(
+        context,
+        '修改已保存',
+        actionLabel: saved.undoOperationId != null ? '撤销' : null,
+        onAction: saved.undoOperationId != null
+            ? () => _undo(saved.undoOperationId!)
+            : null,
+      );
     }
   }
 
@@ -123,18 +161,13 @@ class _TransactionDetailPaneState extends State<TransactionDetailPane> {
       await _load();
       widget.onMutated?.call();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            '退款已保存到本机（到账 ${LedgerFormat.money(MoneyValue.maybeFromJson(refundTx.draft['received'])!.amount)}）',
-          ),
-          action: refundTx.undoOperationId != null
-              ? SnackBarAction(
-                  label: '撤销',
-                  onPressed: () => _undo(refundTx.undoOperationId!),
-                )
-              : null,
-        ),
+      AppToast.show(
+        context,
+        '退款已保存（${LedgerFormat.money(refundTx.principal.amount)}）',
+        actionLabel: refundTx.undoOperationId != null ? '撤销' : null,
+        onAction: refundTx.undoOperationId != null
+            ? () => _undo(refundTx.undoOperationId!)
+            : null,
       );
     }
   }
@@ -147,7 +180,7 @@ class _TransactionDetailPaneState extends State<TransactionDetailPane> {
       builder: (ctx) => AlertDialog(
         title: const Text('移入回收站？'),
         content: const Text(
-          '删除后该交易会立即从钱包余额、收支统计和笔数中移除，并保留在回收站中可随时按原 ID 恢复。\n\n提示：如果是现实中收到商家退款，请使用“退款”而非删除。',
+          '删除后该交易会立即从钱包余额、收支统计和笔数中移除，并保留在回收站中随时可恢复。\n\n提示：如果是现实中收到商家退款，请使用“退款”而非删除。',
         ),
         actions: [
           TextButton(
@@ -177,26 +210,24 @@ class _TransactionDetailPaneState extends State<TransactionDetailPane> {
       await _load();
       widget.onMutated?.call();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text('已移入回收站（已从余额与报表移除）'),
-          action: deleted.undoOperationId != null
-              ? SnackBarAction(
-                  label: '撤销删除',
-                  onPressed: () => _undo(deleted.undoOperationId!),
-                )
-              : null,
-        ),
+      AppToast.show(
+        context,
+        '已移入回收站',
+        actionLabel: deleted.undoOperationId != null ? '撤销' : null,
+        onAction: deleted.undoOperationId != null
+            ? () => _undo(deleted.undoOperationId!)
+            : null,
       );
     } on LedgerException catch (e) {
       if (!mounted) return;
       if (e.code == 'DEPENDENT_RECORDS') {
-        final ids = (e.details['ids'] as List? ?? []).map((x) => x.toString()).toList();
+        final ids = (e.details['ids'] as List? ?? [])
+            .map((x) => x.toString())
+            .toList();
         await _showDependentDialog(ids);
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(LedgerFormat.friendlyError(e))),
-        );
+        AppToast.show(context, LedgerFormat.friendlyError(e),
+            tone: ToastTone.error);
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -204,6 +235,7 @@ class _TransactionDetailPaneState extends State<TransactionDetailPane> {
   }
 
   Future<void> _showDependentDialog(List<String> refundIds) async {
+    final refunds = _tx?.relatedRefunds ?? const <RefundSummaryItem>[];
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -214,22 +246,44 @@ class _TransactionDetailPaneState extends State<TransactionDetailPane> {
           children: [
             const Text('该交易下存在生效的退款记录，请先处理（删除）关联退款后再修改或删除原交易：'),
             const SizedBox(height: 12),
-            for (final id in refundIds)
-              ListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.replay_rounded, size: 18),
-                title: Text(id, style: const TextStyle(fontSize: 13)),
-                trailing: widget.onNavigateToTransaction != null
-                    ? TextButton(
-                        onPressed: () {
-                          Navigator.of(ctx).pop();
-                          widget.onNavigateToTransaction!(id);
-                        },
-                        child: const Text('查看'),
-                      )
-                    : null,
-              ),
+            if (refunds.isNotEmpty)
+              for (final r in refunds)
+                ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.replay_rounded, size: 18),
+                  title: Text(
+                    '退款 ${LedgerFormat.money(r.received.amount)}',
+                    style: const TextStyle(fontSize: 13.5),
+                  ),
+                  subtitle: Text(r.businessDate),
+                  trailing: widget.onNavigateToTransaction != null
+                      ? TextButton(
+                          onPressed: () {
+                            Navigator.of(ctx).pop();
+                            widget.onNavigateToTransaction!(r.id);
+                          },
+                          child: const Text('查看'),
+                        )
+                      : null,
+                )
+            else
+              for (int i = 0; i < refundIds.length; i++)
+                ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.replay_rounded, size: 18),
+                  title: Text('关联退款 #${i + 1}'),
+                  trailing: widget.onNavigateToTransaction != null
+                      ? TextButton(
+                          onPressed: () {
+                            Navigator.of(ctx).pop();
+                            widget.onNavigateToTransaction!(refundIds[i]);
+                          },
+                          child: const Text('查看'),
+                        )
+                      : null,
+                ),
           ],
         ),
         actions: [
@@ -248,24 +302,30 @@ class _TransactionDetailPaneState extends State<TransactionDetailPane> {
     final ctrl = LedgerScope.of(context);
     setState(() => _busy = true);
     try {
-      await ctrl.ledger.call('trash.restore', {
+      final raw = await ctrl.ledger.call('trash.restore', {
         'id': tx.id,
         'expectedVersion': tx.version,
         'operationId': EasyLedger.operationId(),
       });
+      final restored = TransactionRecord.fromJson(raw);
       await ctrl.refreshAll();
       if (!mounted) return;
       await _load();
       widget.onMutated?.call();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('已恢复交易并重新计入余额与报表')),
-      );
+      if (restored.undoOperationId != null) {
+        AppToast.showUndoable(
+          context,
+          '已恢复交易',
+          onUndo: () => _undo(restored.undoOperationId!),
+        );
+      } else {
+        AppToast.show(context, '已恢复交易');
+      }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(LedgerFormat.friendlyError(e))),
-      );
+      AppToast.show(context, LedgerFormat.friendlyError(e),
+          tone: ToastTone.error);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -274,18 +334,14 @@ class _TransactionDetailPaneState extends State<TransactionDetailPane> {
   Future<void> _handleSaveAsTemplate() async {
     final tx = _tx;
     if (tx == null) return;
-    final nameCtrl = TextEditingController(
-      text: tx.title?.trim().isNotEmpty == true
-          ? tx.title!.trim()
-          : LedgerFormat.txTypeLabel(tx.type),
-    );
+    final nameCtrl = TextEditingController(text: tx.displayTitle);
     final name = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('保存为常用模板'),
         content: TextField(
           controller: nameCtrl,
-          autofocus: true,
+          autofocus: false,
           decoration: const InputDecoration(
             labelText: '模板名称',
             helperText: '模板保存账户、分类、金额和费用偏好，不保存历史时间',
@@ -308,40 +364,143 @@ class _TransactionDetailPaneState extends State<TransactionDetailPane> {
 
     final ctrl = LedgerScope.of(context);
     try {
-      await ctrl.ledger.call('templates.save', {
+      final raw = await ctrl.ledger.call('templates.save', {
         'name': name,
         'transactionId': tx.id,
         'operationId': EasyLedger.operationId(),
       });
+      final tpl = TemplateItem.fromJson(raw);
       await ctrl.refreshAll();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('已保存模板“$name”')),
+      AppToast.showUndoable(
+        context,
+        '已保存模板“$name”',
+        onUndo: () => ctrl.removeTemplate(tpl),
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(LedgerFormat.friendlyError(e))),
-      );
+      AppToast.show(context, LedgerFormat.friendlyError(e),
+          tone: ToastTone.error);
     }
   }
 
   Future<void> _undo(String undoOpId) async {
     final ctrl = LedgerScope.of(context);
     try {
-      await ctrl.undoOperation(undoOpId);
+      await ctrl.undoRawOperation(undoOpId);
       if (!mounted) return;
       await _load();
       widget.onMutated?.call();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('已撤销上一步操作')),
-      );
+      AppToast.show(context, '已撤销上一步操作', tone: ToastTone.info);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(LedgerFormat.friendlyError(e))),
+      AppToast.show(context, LedgerFormat.friendlyError(e),
+          tone: ToastTone.error);
+    }
+  }
+
+  Future<void> _handleManageLinkedLedgers() async {
+    final tx = _tx;
+    if (tx == null || _busy || tx.isDeleted) return;
+    final ctrl = LedgerScope.of(context);
+    final candidates =
+        ctrl.ledgers.where((l) => l.id != tx.ledgerId).toList();
+    if (candidates.isEmpty) {
+      AppToast.show(context, '暂无其他可关联账本，可先在多账本管理中新建',
+          tone: ToastTone.info);
+      return;
+    }
+    final picked = Set<String>.from(tx.linkedLedgerIds);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: const Text('跨账本关联'),
+          content: SizedBox(
+            width: 380,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '主账本：${ctrl.ledgerName(tx.ledgerId)}。勾选的其他账本将同时统计这笔交易，钱包余额仅扣一次。',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: ctx.ledgerColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                for (final l in candidates)
+                  CheckboxListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    value: picked.contains(l.id),
+                    title: Text(l.name),
+                    subtitle: l.description != null && l.description!.isNotEmpty
+                        ? Text(l.description!, maxLines: 1)
+                        : null,
+                    onChanged: (v) => setDlg(() {
+                      if (v == true) {
+                        picked.add(l.id);
+                      } else {
+                        picked.remove(l.id);
+                      }
+                    }),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('保存关联'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final updated = await ctrl.setLinkedLedgers(
+        transactionId: tx.id,
+        expectedVersion: tx.version,
+        linkedLedgerIds: picked.toList()..sort(),
       );
+      if (!mounted) return;
+      await _load();
+      widget.onMutated?.call();
+      if (!mounted) return;
+      final label = updated.linkedLedgerIds.isEmpty
+          ? '已取消跨账本关联'
+          : '已同步计入 ${updated.linkedLedgerIds.map(ctrl.ledgerName).join('、')}';
+      if (updated.undoOperationId != null) {
+        AppToast.showUndoable(
+          context,
+          label,
+          undoFeedback: '已撤销跨账本关联修改',
+          onUndo: () async {
+            await ctrl.undoRawOperation(updated.undoOperationId!);
+            if (mounted) {
+              await _load();
+              widget.onMutated?.call();
+            }
+          },
+        );
+      } else {
+        AppToast.show(context, label);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      AppToast.show(context, LedgerFormat.friendlyError(e),
+          tone: ToastTone.error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -351,16 +510,22 @@ class _TransactionDetailPaneState extends State<TransactionDetailPane> {
     final lc = context.ledgerColors;
     final cs = Theme.of(context).colorScheme;
 
-    if (_loading) return const LoadingStateView(message: '正在加载交易详情...');
-    if (_error != null) return ErrorStateCard(error: _error!, onRetry: _load);
+    if (_loading && _tx == null) {
+      return const LoadingStateView(message: '正在加载交易详情...');
+    }
+    if (_error != null) return ErrorStateCard(error: _error!, onRetry: refresh);
     final tx = _tx!;
+    final refundCtx = tx.refundContext;
     final canSaveTemplate = !tx.isDeleted &&
         ['expense', 'income', 'transfer', 'merchant_topup', 'prepaid_purchase']
             .contains(tx.type);
 
-    return ListView(
-      padding: const EdgeInsets.all(20),
-      children: [
+    return RefreshIndicator(
+      onRefresh: refresh,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(20),
+        children: [
         // Hero Header Card
         Card(
           child: Padding(
@@ -368,44 +533,52 @@ class _TransactionDetailPaneState extends State<TransactionDetailPane> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     TagBadge(
                       text: LedgerFormat.txTypeLabel(tx.type),
                       color: cs.primary,
                     ),
-                    const SizedBox(width: 8),
                     TagBadge(
                       text: tx.isDeleted ? '已在回收站' : '已入账',
                       color: tx.isDeleted ? lc.expense : lc.income,
-                      background:
-                          tx.isDeleted ? lc.expenseContainer : lc.incomeContainer,
+                      background: tx.isDeleted
+                          ? lc.expenseContainer
+                          : lc.incomeContainer,
                     ),
-                    const SizedBox(width: 8),
                     TagBadge(
                       text: LedgerFormat.syncStateLabel(tx.syncState),
                       color: lc.textSecondary,
                       background: lc.surfaceSubtle,
                     ),
-                    const Spacer(),
+                    if (tx.isSettledFromPending)
+                      TagBadge(
+                        text: '来自待扣款确认',
+                        color: cs.primary,
+                      ),
                     if (ctrl.showAiPreviewSlots)
                       AskAiContextButton(
                         pageName: '交易详情',
-                        contextSummary: '交易 ${tx.id} · ${tx.businessDate}',
+                        contextSummary:
+                            '${tx.displayTitle} · ${tx.businessDate}',
                       ),
                   ],
                 ),
                 const SizedBox(height: 14),
                 Text(
-                  tx.title?.trim().isNotEmpty == true
-                      ? tx.title!.trim()
-                      : ctrl.categoryDisplayName(tx.categoryId),
-                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+                  tx.displayTitle,
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
                 const SizedBox(height: 6),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                  textBaseline: TextBaseline.alphabetic,
+                Wrap(
+                  spacing: 10,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     MoneyText(
                       tx.principal.amount,
@@ -416,8 +589,15 @@ class _TransactionDetailPaneState extends State<TransactionDetailPane> {
                         fontWeight: FontWeight.w800,
                       ),
                     ),
-                    if (tx.feeAmount.isPositive) ...[
-                      const SizedBox(width: 10),
+                    if (tx.originalMoney != null &&
+                        tx.originalMoney!.currency != 'CNY')
+                      TagBadge(
+                        text:
+                            '原币 ${LedgerFormat.originalMoney(tx.originalMoney!, info: ctrl.currencyByCode(tx.originalMoney!.currency))}',
+                        color: lc.prepaid,
+                        background: lc.prepaidContainer,
+                      ),
+                    if (tx.feeAmount.isPositive)
                       Text(
                         '含手续费 ${LedgerFormat.money(tx.feeAmount.amount)}',
                         style: TextStyle(
@@ -426,9 +606,15 @@ class _TransactionDetailPaneState extends State<TransactionDetailPane> {
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                    ],
                   ],
                 ),
+                if (tx.fx != null) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    '换算汇率：1 ${tx.originalMoney?.currency ?? tx.fx!.code} = ${tx.fx!.rate} CNY（${LedgerFormat.quoteSourceLabel(tx.fx!.source)}${tx.fx!.date.isNotEmpty ? ' · ${tx.fx!.date}' : ''}）',
+                    style: TextStyle(fontSize: 12, color: lc.textSecondary),
+                  ),
+                ],
                 const SizedBox(height: 14),
                 // Action Bar driven strictly by allowedActions
                 Wrap(
@@ -445,7 +631,18 @@ class _TransactionDetailPaneState extends State<TransactionDetailPane> {
                       OutlinedButton.icon(
                         onPressed: _busy ? null : _handleEdit,
                         icon: const Icon(Icons.edit_outlined, size: 17),
-                        label: const Text('编辑'),
+                        label: Text(
+                            tx.isSettledFromPending ? '编辑分类与备注' : '编辑'),
+                      ),
+                    if (!tx.isDeleted && ctrl.ledgers.length > 1)
+                      OutlinedButton.icon(
+                        onPressed: _busy ? null : _handleManageLinkedLedgers,
+                        icon: const Icon(Icons.link_rounded, size: 17),
+                        label: Text(
+                          tx.linkedLedgerIds.isEmpty
+                              ? '跨账本关联'
+                              : '已关联 ${tx.linkedLedgerIds.length} 账本',
+                        ),
                       ),
                     if (tx.can('delete'))
                       OutlinedButton.icon(
@@ -485,8 +682,8 @@ class _TransactionDetailPaneState extends State<TransactionDetailPane> {
         ),
         const SizedBox(height: 14),
 
-        // Refund Quota Card (if applicable)
-        if (_refundCtx != null) ...[
+        // Settlement Snapshot Card (when settled from a pending order)
+        if (tx.settlement != null) ...[
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -494,55 +691,110 @@ class _TransactionDetailPaneState extends State<TransactionDetailPane> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    '退款进度与可退余额',
-                    style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+                    '原待扣款订单核对快照',
+                    style:
+                        TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
                   ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _KeyVal(
-                          label: '已退本金',
-                          value: LedgerFormat.money(_refundCtx!.refundedPrincipal.amount),
-                        ),
+                  const SizedBox(height: 10),
+                  _MetaRow(
+                      '下单时间', LedgerFormat.shortDateTime(tx.settlement!.orderedAt)),
+                  _MetaRow(
+                    '预计扣款',
+                    tx.settlement!.estimatedPaid != null
+                        ? LedgerFormat.money(
+                            tx.settlement!.estimatedPaid!.amount)
+                        : '下单时未估价',
+                  ),
+                  _MetaRow(
+                    '实际扣款',
+                    LedgerFormat.money(tx.principal.amount),
+                  ),
+                  if (tx.settlement!.difference != null)
+                    _MetaRow(
+                      '实扣差额',
+                      LedgerFormat.money(
+                        tx.settlement!.difference!.amount,
+                        showPlus: true,
                       ),
-                      Expanded(
-                        child: _KeyVal(
-                          label: '剩余可退本金',
-                          value: LedgerFormat.money(_refundCtx!.remainingPrincipal.amount),
-                          valueColor: lc.refund,
-                        ),
-                      ),
-                      if (!_refundCtx!.remainingFee.isZero ||
-                          !_refundCtx!.refundedFee.isZero)
+                    ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+        ],
+
+        // Refund Quota & Related Refunds Card
+        if (refundCtx != null || tx.relatedRefunds.isNotEmpty) ...[
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    '退款进度与关联退款',
+                    style:
+                        TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+                  ),
+                  if (refundCtx != null) ...[
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
                         Expanded(
                           child: _KeyVal(
-                            label: '剩余可退手续费',
-                            value: LedgerFormat.money(_refundCtx!.remainingFee.amount),
-                            valueColor: lc.warning,
+                            label: '已退本金',
+                            value: LedgerFormat.money(
+                                refundCtx.refundedPrincipal.amount),
                           ),
                         ),
-                    ],
-                  ),
+                        Expanded(
+                          child: _KeyVal(
+                            label: '剩余可退本金',
+                            value: LedgerFormat.money(
+                                refundCtx.remainingPrincipal.amount),
+                            valueColor: lc.refund,
+                          ),
+                        ),
+                        if (!refundCtx.remainingFee.isZero ||
+                            !refundCtx.refundedFee.isZero)
+                          Expanded(
+                            child: _KeyVal(
+                              label: '剩余可退手续费',
+                              value: LedgerFormat.money(
+                                  refundCtx.remainingFee.amount),
+                              valueColor: lc.warning,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
                   if (tx.relatedRefunds.isNotEmpty) ...[
-                    const Divider(height: 24),
-                    Text('退款记录（${tx.relatedRefunds.length}）',
-                        style: const TextStyle(fontWeight: FontWeight.w600)),
+                    const Divider(height: 22),
                     for (final r in tx.relatedRefunds)
                       ListTile(
-                        key: ValueKey('refund-${r.id}'),
+                        dense: true,
                         contentPadding: EdgeInsets.zero,
-                        title: Text('到账 ${LedgerFormat.money(r.received.amount)}'),
-                        subtitle: Text([
-                          r.occurredAt.substring(0, 16).replaceFirst('T', ' '),
-                          ctrl.accountDisplayName(r.toAccountId),
-                          if (!r.refundFee.isZero)
-                            '含手续费 ${LedgerFormat.money(r.refundFee.amount)}',
-                        ].join(' · ')),
-                        trailing: const Icon(Icons.chevron_right_rounded),
-                        onTap: widget.onNavigateToTransaction == null
-                            ? null
-                            : () => widget.onNavigateToTransaction!(r.id),
+                        leading: Icon(Icons.replay_rounded,
+                            size: 18, color: lc.refund),
+                        title: Text(
+                          '退回 ${ctrl.accountDisplayName(r.toAccountId)} · ${LedgerFormat.money(r.received.amount)}',
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        subtitle: Text(
+                          '${r.businessDate} ${LedgerFormat.shortTime(r.occurredAt)}',
+                          style:
+                              TextStyle(fontSize: 12, color: lc.textSecondary),
+                        ),
+                        trailing: widget.onNavigateToTransaction != null
+                            ? const Icon(Icons.chevron_right_rounded, size: 18)
+                            : null,
+                        onTap: widget.onNavigateToTransaction != null
+                            ? () => widget.onNavigateToTransaction!(r.id)
+                            : null,
                       ),
                   ],
                 ],
@@ -564,38 +816,79 @@ class _TransactionDetailPaneState extends State<TransactionDetailPane> {
                   style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 10),
-                for (final ch in tx.accountChanges)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    child: Row(
-                      children: [
-                        Icon(
-                          ch.delta.isPositive
-                              ? Icons.south_west_rounded
-                              : Icons.north_east_rounded,
-                          size: 16,
-                          color: ch.delta.isPositive ? lc.income : lc.expense,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            ctrl.accountDisplayName(ch.accountId),
-                            style: const TextStyle(fontSize: 14),
+                if (tx.accountChanges.isEmpty && tx.pocketChanges.isEmpty)
+                  Text(
+                    '未关联钱包账户（仅计入收支统计，不影响钱包余额）',
+                    style: TextStyle(fontSize: 13.5, color: lc.textSecondary),
+                  )
+                else ...[
+                  for (final ch in tx.accountChanges)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Row(
+                        children: [
+                          Icon(
+                            ch.delta.isPositive
+                                ? Icons.south_west_rounded
+                                : Icons.north_east_rounded,
+                            size: 16,
+                            color: ch.delta.isPositive ? lc.income : lc.expense,
                           ),
-                        ),
-                        MoneyText(
-                          ch.delta.amount,
-                          currency: ch.delta.currency,
-                          showPlus: true,
-                          color: ch.delta.isPositive ? lc.income : lc.expense,
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              ctrl.accountDisplayName(ch.accountId),
+                              style: const TextStyle(fontSize: 14),
+                            ),
                           ),
-                        ),
-                      ],
+                          MoneyText(
+                            ch.delta.amount,
+                            currency: ch.delta.currency,
+                            showPlus: true,
+                            color: ch.delta.isPositive ? lc.income : lc.expense,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
+                  for (final pch in tx.pocketChanges)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Row(
+                        children: [
+                          Icon(
+                            pch.delta.isPositive
+                                ? Icons.south_west_rounded
+                                : Icons.north_east_rounded,
+                            size: 16,
+                            color:
+                                pch.delta.isPositive ? lc.income : lc.expense,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              '${ctrl.walletById(pch.walletId)?.name ?? '钱包'} · ${pch.currency}',
+                              style: const TextStyle(fontSize: 14),
+                            ),
+                          ),
+                          MoneyText(
+                            pch.delta.amount,
+                            currency: pch.currency,
+                            showPlus: true,
+                            color:
+                                pch.delta.isPositive ? lc.income : lc.expense,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
               ],
             ),
           ),
@@ -613,7 +906,8 @@ class _TransactionDetailPaneState extends State<TransactionDetailPane> {
                   children: [
                     const Text(
                       '双视图报表影响',
-                      style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+                      style: TextStyle(
+                          fontSize: 14.5, fontWeight: FontWeight.w700),
                     ),
                     const Spacer(),
                     if (tx.isDeleted)
@@ -628,7 +922,7 @@ class _TransactionDetailPaneState extends State<TransactionDetailPane> {
                   children: [
                     Expanded(
                       child: _ImpactBox(
-                        title: '资金收支 (cash)',
+                        title: '资金收支',
                         impact: tx.reportImpact.cash,
                         accent: cs.primary,
                       ),
@@ -636,7 +930,7 @@ class _TransactionDetailPaneState extends State<TransactionDetailPane> {
                     const SizedBox(width: 12),
                     Expanded(
                       child: _ImpactBox(
-                        title: '实际消费 (consumption)',
+                        title: '实际消费',
                         impact: tx.reportImpact.consumption,
                         accent: lc.prepaid,
                       ),
@@ -649,7 +943,7 @@ class _TransactionDetailPaneState extends State<TransactionDetailPane> {
         ),
         const SizedBox(height: 14),
 
-        // Metadata Card
+        // Clean User-Facing Metadata Card (zero internal IDs or versions)
         Card(
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -657,57 +951,66 @@ class _TransactionDetailPaneState extends State<TransactionDetailPane> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  '记录元数据',
+                  '交易信息',
                   style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 10),
-                _MetaRow('交易编号', tx.id),
                 _MetaRow('记账日期', tx.businessDate),
-                _MetaRow('发生时间', tx.occurredAt),
-                _MetaRow('所属账本', '日常账本 (ledger_daily)'),
+                _MetaRow('发生时间', LedgerFormat.shortDateTime(tx.occurredAt)),
+                _MetaRow('所属账本', ctrl.ledgerName(tx.ledgerId)),
+                if (tx.paymentChannelId != null)
+                  _MetaRow(
+                    '支付渠道',
+                    ctrl.paymentChannelName(tx.paymentChannelId),
+                  ),
+                if (tx.linkedLedgerIds.isNotEmpty)
+                  _MetaRow(
+                    '同时计入',
+                    '${tx.linkedLedgerIds.map(ctrl.ledgerName).join('、')}（钱包仅扣一次）',
+                  ),
+                if (tx.subscriptionId != null)
+                  const _MetaRow('记账来源', '订阅自动/匹配续费')
+                else if (tx.scheduleId != null)
+                  const _MetaRow('记账来源', '周期计划执行'),
                 if (tx.categoryId != null)
-                  _MetaRow('分类', ctrl.categoryDisplayName(tx.categoryId)),
-                if (tx.merchant != null && tx.merchant!.isNotEmpty)
-                  _MetaRow('商家', tx.merchant!),
-                if (tx.tags.isNotEmpty) _MetaRow('标签', tx.tags.join(' / ')),
-                if (tx.note != null && tx.note!.isNotEmpty)
-                  _MetaRow('备注', tx.note!),
-                if (tx.originalId != null)
+                  _MetaRow('分类路径', ctrl.categoryPath(tx.categoryId)),
+                if (tx.note != null && tx.note!.trim().isNotEmpty)
+                  _MetaRow('备注', tx.note!.trim()),
+                if (tx.deletedAt != null)
+                  _MetaRow('删除时间', LedgerFormat.shortDateTime(tx.deletedAt!)),
+                if (tx.originalId != null &&
+                    widget.onNavigateToTransaction != null)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 5),
                     child: Row(
                       children: [
                         SizedBox(
-                          width: 96,
+                          width: 88,
                           child: Text(
                             '关联原交易',
-                            style: TextStyle(fontSize: 13, color: lc.textSecondary),
+                            style: TextStyle(
+                                fontSize: 13, color: lc.textSecondary),
                           ),
                         ),
-                        Expanded(
-                          child: InkWell(
-                            onTap: widget.onNavigateToTransaction != null
-                                ? () => widget.onNavigateToTransaction!(tx.originalId!)
-                                : null,
-                            child: Text(
-                              tx.originalId!,
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: cs.primary,
-                                decoration: TextDecoration.underline,
-                              ),
-                            ),
+                        TextButton.icon(
+                          onPressed: () =>
+                              widget.onNavigateToTransaction!(tx.originalId!),
+                          icon: const Icon(Icons.open_in_new_rounded, size: 15),
+                          label: const Text('查看原消费记录'),
+                          style: TextButton.styleFrom(
+                            padding: EdgeInsets.zero,
+                            visualDensity: VisualDensity.compact,
                           ),
                         ),
                       ],
                     ),
                   ),
-                _MetaRow('数据版本', 'v${tx.version}'),
               ],
             ),
           ),
         ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -775,29 +1078,53 @@ class _ImpactBox extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('支出增量', style: TextStyle(fontSize: 12, color: lc.textSecondary)),
-              MoneyText(
-                impact.expenseDelta.amount,
-                showPlus: impact.expenseDelta.isPositive,
-                color: impact.expenseDelta.isNegative
-                    ? lc.refund
-                    : (impact.expenseDelta.isPositive ? lc.expense : lc.textSecondary),
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+              Text('支出增量',
+                  style: TextStyle(fontSize: 12, color: lc.textSecondary)),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: MoneyText(
+                      impact.expenseDelta.amount,
+                      showPlus: impact.expenseDelta.isPositive,
+                      color: impact.expenseDelta.isNegative
+                          ? lc.refund
+                          : (impact.expenseDelta.isPositive
+                              ? lc.expense
+                              : lc.textSecondary),
+                      style: const TextStyle(
+                          fontSize: 13, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
               ),
             ],
           ),
           const SizedBox(height: 4),
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('收入增量', style: TextStyle(fontSize: 12, color: lc.textSecondary)),
-              MoneyText(
-                impact.incomeDelta.amount,
-                showPlus: impact.incomeDelta.isPositive,
-                color: impact.incomeDelta.isPositive ? lc.income : lc.textSecondary,
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+              Text('收入增量',
+                  style: TextStyle(fontSize: 12, color: lc.textSecondary)),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: MoneyText(
+                      impact.incomeDelta.amount,
+                      showPlus: impact.incomeDelta.isPositive,
+                      color: impact.incomeDelta.isPositive
+                          ? lc.income
+                          : lc.textSecondary,
+                      style: const TextStyle(
+                          fontSize: 13, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
               ),
             ],
           ),
@@ -822,8 +1149,11 @@ class _MetaRow extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 96,
-            child: Text(label, style: TextStyle(fontSize: 13, color: lc.textSecondary)),
+            width: 88,
+            child: Text(
+              label,
+              style: TextStyle(fontSize: 13, color: lc.textSecondary),
+            ),
           ),
           Expanded(
             child: Text(value, style: const TextStyle(fontSize: 13.5)),

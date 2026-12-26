@@ -1,0 +1,19 @@
+services:
+  easy-ledger-sync:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    container_name: easy-ledger-sync
+    restart: unless-stopped
+    ports:
+      - "8787:8787"
+    environment:
+      TZ: "${TZ:-Asia/Shanghai}"
+      EASY_LEDGER_HOST: "0.0.0.0"
+      EASY_LEDGER_PORT: "8787"
+      EASY_LEDGER_DATA_DIR: "/data"
+      EASY_LEDGER_SCHEDULER_MINUTES: "15"
+      # 请替换为至少 8 位的强口令（仅用于首次绑定新设备；建议配合 Nginx/Caddy HTTPS 反代）
+      EASY_LEDGER_SYNC_SECRET: "${EASY_LEDGER_SYNC_SECRET:-change-me-to-strong-secret}"
+    volumes:
+      - ./data:/data

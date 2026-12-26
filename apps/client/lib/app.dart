@@ -1,7 +1,23 @@
+import 'dart:ui' show PointerDeviceKind;
 import 'package:material_ui/material_ui.dart';
 import 'pages/adaptive_shell.dart';
 import 'state/ledger_controller.dart';
 import 'theme/app_theme.dart';
+
+/// Enables mouse-drag scrolling on Windows desktop (in addition to touch/trackpad/stylus)
+/// so horizontal chip bars, filter strips, and action bars drag smoothly everywhere.
+class AppScrollBehavior extends MaterialScrollBehavior {
+  const AppScrollBehavior();
+
+  @override
+  Set<PointerDeviceKind> get dragDevices => const {
+        PointerDeviceKind.touch,
+        PointerDeviceKind.mouse,
+        PointerDeviceKind.stylus,
+        PointerDeviceKind.invertedStylus,
+        PointerDeviceKind.trackpad,
+      };
+}
 
 class EasyLedgerApp extends StatelessWidget {
   final LedgerController controller;
@@ -27,6 +43,7 @@ class EasyLedgerApp extends StatelessWidget {
           return MaterialApp(
             title: 'Easy Ledger',
             debugShowCheckedModeBanner: false,
+            scrollBehavior: const AppScrollBehavior(),
             theme: AppTheme.light(fontFamily: fontFamily),
             darkTheme: AppTheme.dark(fontFamily: fontFamily),
             themeMode: controller.themeMode,

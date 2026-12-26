@@ -1,0 +1,54 @@
+{
+  "items": [
+    {
+      "type": "bank",
+      "name": "银行卡",
+      "prepaid": false
+    },
+    {
+      "type": "bank_account",
+      "name": "银行账户",
+      "prepaid": false
+    },
+    {
+      "type": "cash",
+      "name": "现金",
+      "prepaid": false
+    },
+    {
+      "type": "wechat",
+      "name": "微信",
+      "prepaid": false
+    },
+    {
+      "type": "alipay",
+      "name": "支付宝",
+      "prepaid": false
+    },
+    {
+      "type": "wise",
+      "name": "Wise",
+      "prepaid": false
+    },
+    {
+      "type": "paypal",
+      "name": "PayPal",
+      "prepaid": false
+    },
+    {
+      "type": "merchant_withdrawable",
+      "name": "可提现余额账户",
+      "prepaid": false
+    },
+    {
+      "type": "merchant",
+      "name": "不可提现余额账户",
+      "prepaid": true
+    },
+    {
+      "type": "custom",
+      "name": "自定义钱包",
+      "prepaid": null
+    }
+  ]
+}

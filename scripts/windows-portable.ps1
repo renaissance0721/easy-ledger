@@ -2,23 +2,30 @@
 # Only for this release's plugin set. The native SQLite asset is prebuilt.
 param(
     [Parameter(Mandatory)][string]$FlutterRoot,
-    [Parameter(Mandatory)][string]$LlvmBin
+    [Parameter(Mandatory)][string]$LlvmBin,
+    [Parameter(Mandatory)][string]$ClientRoot,
+    [Parameter(Mandatory)][string]$OutputDir
 )
 $ErrorActionPreference = 'Stop'
 $env:FLUTTER_ROOT = (Resolve-Path -LiteralPath $FlutterRoot).Path
 $llvm = (Resolve-Path -LiteralPath $LlvmBin).Path
 $env:Path="$llvm;$env:FLUTTER_ROOT\bin;$env:Path"
-Push-Location (Join-Path $PSScriptRoot '../apps/client')
+Push-Location $ClientRoot
 try {
+$versionLine = Select-String -Path pubspec.yaml -Pattern '^version: (\d+)\.(\d+)\.(\d+)\+(\d+)$'
+if(!$versionLine){ throw 'Expected semantic version and build in pubspec.yaml' }
+$major,$minor,$patch,$number=$versionLine.Matches[0].Groups[1..4].Value
+$version="$major.$minor.$patch"
 $engine="$env:FLUTTER_ROOT\bin\cache\artifacts\engine"
 $wrap="$engine\windows-x64\cpp_client_wrapper"
 $release="$engine\windows-x64-release"
 $runner=Join-Path $PWD 'windows\runner'
 $out=Join-Path $PWD ('build\portable-'+[guid]::NewGuid().ToString('N'))
-$folder=Join-Path $out 'EasyLedger'
+$folder=$OutputDir
+if(Test-Path -LiteralPath $folder){throw 'Output directory must be new'}
+New-Item -ItemType Directory -Path $out | Out-Null
 New-Item -ItemType Directory -Path $folder -Force | Out-Null
 if (!(Test-Path '.dart_tool/package_config.json')) { throw 'Resolve app dependencies first (flutter pub get).' }
-if (Test-Path '../../dist/EasyLedger-v0.1.0-windows-x64.zip') { throw 'Move the existing release ZIP before building.' }
 # Use a disposable flutter_tools copy so prebuilt native assets work without MSVC.
 $source="$env:FLUTTER_ROOT\packages\flutter_tools"
 $copy=Join-Path $out 'tools'
@@ -34,18 +41,23 @@ foreach($p in $cfg.packages){
  elseif($p.rootUri.StartsWith('../')){$p.rootUri=([uri]([IO.Path]::GetFullPath((Join-Path "$source\.dart_tool" $p.rootUri))+'\')).AbsoluteUri}
 }
 $cfg|ConvertTo-Json -Depth 10|Set-Content "$copy\package_config.json" -Encoding utf8NoBOM
-& "$env:FLUTTER_ROOT\bin\cache\dart-sdk\bin\dart.exe" "--packages=$copy\package_config.json" "$source\bin\flutter_tools.dart" assemble --no-version-check --output=build '-dTargetPlatform=windows-x64' '-dBuildMode=release' '-dTargetFile=lib/main.dart' '-dTrackWidgetCreation=false' '-dTreeShakeIcons=false' '-dDartObfuscation=false' '-dBuildName=0.1.0' '-dBuildNumber=1' release_bundle_windows-x64_assets
+$dartDefinesValue = @(
+  [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("APP_VERSION=$version")),
+  [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("APP_BUILD=$number"))
+) -join ','
+$encodedDartDefines = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("DartDefines=$dartDefinesValue"))
+& "$env:FLUTTER_ROOT\bin\cache\dart-sdk\bin\dart.exe" "--packages=$copy\package_config.json" "$source\bin\flutter_tools.dart" assemble --no-version-check --output=build '-dTargetPlatform=windows-x64' '-dBuildMode=release' '-dTargetFile=lib/main.dart' '-dTrackWidgetCreation=false' '-dTreeShakeIcons=false' '-dDartObfuscation=false' "-dBuildName=$version" "-dBuildNumber=$number" "--dart-define=$encodedDartDefines" release_bundle_windows-x64_assets
 if($LASTEXITCODE){throw 'Flutter assemble failed'}
 $rc=(Get-Content "$runner\Runner.rc" -Raw).Replace('#include "winres.h"','#include <windows.h>').Replace('"easy_ledger_client"','"Easy Ledger"').Replace('"easy_ledger_client.exe"','"EasyLedger.exe"')
-$rc='#define FLUTTER_VERSION "0.1.0"'+[Environment]::NewLine+$rc+[Environment]::NewLine+'1 24 "runner.exe.manifest"'
+$rc='#define FLUTTER_VERSION "'+$version+'"'+[Environment]::NewLine+$rc+[Environment]::NewLine+'1 24 "runner.exe.manifest"'
 Set-Content -LiteralPath "$out\runner.rc" -Value $rc -Encoding utf8NoBOM
 Push-Location $runner
 try {
-& "$llvm\windres.exe" '-DFLUTTER_VERSION_MAJOR=0' '-DFLUTTER_VERSION_MINOR=1' '-DFLUTTER_VERSION_PATCH=0' '-DFLUTTER_VERSION_BUILD=1' "-I$runner" '-O' coff "$out\runner.rc" "$out\runner.o"
+& "$llvm\windres.exe" "-DFLUTTER_VERSION_MAJOR=$major" "-DFLUTTER_VERSION_MINOR=$minor" "-DFLUTTER_VERSION_PATCH=$patch" "-DFLUTTER_VERSION_BUILD=$number" "-I$runner" '-O' coff "$out\runner.rc" "$out\runner.o"
 if($LASTEXITCODE){throw "Resource compilation failed"}
 } finally {Pop-Location}
 $inputs=@("$wrap\core_implementations.cc","$wrap\standard_codec.cc","$wrap\flutter_engine.cc","$wrap\flutter_view_controller.cc","$runner\flutter_window.cpp","$runner\main.cpp","$runner\utils.cpp","$runner\win32_window.cpp",'windows\flutter\generated_plugin_registrant.cc')
-& "$llvm\clang++.exe" -std=c++17 -include iterator -O2 -DNOMINMAX -DUNICODE -D_UNICODE -DNDEBUG -static -municode -mwindows "-I$release" "-I$wrap\include" '-Iwindows' @inputs "$out\runner.o" "$release\flutter_windows.dll.lib" -ldwmapi -lole32 -lshell32 -ladvapi32 -o "$folder\EasyLedger.exe"
+& "$llvm\clang++.exe" -std=c++17 -include iterator -O2 -DNOMINMAX -DUNICODE -D_UNICODE -DNDEBUG -static -municode -mwindows "-I$release" "-I$wrap\include" '-Iwindows' @inputs "$out\runner.o" "$release\flutter_windows.dll.lib" -ldwmapi -lole32 -lshell32 -ladvapi32 -lcrypt32 -lcomdlg32 -luuid -o "$folder\EasyLedger.exe"
 if($LASTEXITCODE){throw "Runner compilation failed"}
 $data=Join-Path $folder 'data'
 New-Item -ItemType Directory -Force $data | Out-Null
@@ -57,12 +69,6 @@ if(!(Test-Path "$data\flutter_assets\NativeAssetsManifest.json")){throw "Missing
 Copy-Item -LiteralPath (Join-Path (Split-Path $llvm) 'LICENSE.TXT') -Destination "$folder\LLVM-MINGW-LICENSE.txt" -Force
 $skyLicense=Join-Path $env:FLUTTER_ROOT 'bin\cache\pkg\sky_engine\LICENSE'
 if (Test-Path $skyLicense) { Copy-Item $skyLicense -Destination "$folder\ENGINE-LICENSE.txt" -Force }
-$dist=[IO.Path]::GetFullPath((Join-Path $PWD '../../dist'))
-New-Item -ItemType Directory -Force -Path $dist | Out-Null
-$archive=Join-Path $dist 'EasyLedger-v0.1.0-windows-x64.zip'
-[IO.Compression.ZipFile]::CreateFromDirectory($folder,$archive,[IO.Compression.CompressionLevel]::Optimal,$true)
-$hash=(Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLower()
-"$hash  $([IO.Path]::GetFileName($archive))" | Set-Content (Join-Path $dist 'SHA256SUMS.txt') -Encoding ascii
-Get-Item $archive | Format-Table Name,Length
+Get-Item "$folder\EasyLedger.exe" | Format-Table Name,Length
 
 } finally { Pop-Location }

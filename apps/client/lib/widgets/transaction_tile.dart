@@ -10,7 +10,11 @@ class TransactionTile extends StatelessWidget {
   final TransactionRecord tx;
   final String view;
   final bool selected;
+  final bool selectionMode;
+  final bool checked;
+  final bool dateOnlySubtitle;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
 
   const TransactionTile({
     super.key,
@@ -18,6 +22,10 @@ class TransactionTile extends StatelessWidget {
     required this.view,
     required this.onTap,
     this.selected = false,
+    this.selectionMode = false,
+    this.checked = false,
+    this.dateOnlySubtitle = false,
+    this.onLongPress,
   });
 
   @override
@@ -30,32 +38,60 @@ class TransactionTile extends StatelessWidget {
     final iconData = _iconForTx(tx, cat);
     final accent = _accentForTx(tx, cat, lc);
 
-    final title = (tx.title != null && tx.title!.trim().isNotEmpty)
-        ? tx.title!.trim()
-        : (cat?.name ?? LedgerFormat.txTypeLabel(tx.type));
-
+    // Unified displayTitle from backend (trimmed note -> category name -> type).
+    final title = tx.displayTitle;
+    final catPath = ctrl.categoryPath(tx.categoryId);
     final flowSummary = _flowSummary(tx, ctrl);
     final impact = tx.reportImpact.forView(view);
     final displayAmount = _primaryDisplayAmount(tx, impact, lc);
 
+    final subtitleParts = dateOnlySubtitle
+        ? <String>[
+            LedgerFormat.shortDateTime(tx.occurredAt),
+          ]
+        : <String>[
+            if (catPath.isNotEmpty && catPath != title) catPath,
+            flowSummary,
+            LedgerFormat.shortTime(tx.occurredAt),
+            if (tx.originalMoney != null && tx.originalMoney!.currency != 'CNY')
+              LedgerFormat.originalMoney(
+                tx.originalMoney!,
+                info: ctrl.currencyByCode(tx.originalMoney!.currency),
+              ),
+            if (tx.feeAmount.isPositive)
+              '手续费 ${LedgerFormat.money(tx.feeAmount.amount)}',
+          ];
+
+    final highlighted = selectionMode ? checked : selected;
+    final isCrossLinkedInView =
+        ctrl.activeLedgerId != null && ctrl.activeLedgerId != tx.ledgerId;
+
     return Material(
-      color: selected
-          ? cs.primary.withValues(alpha: 0.08)
-          : Colors.transparent,
+      color:
+          highlighted ? cs.primary.withValues(alpha: 0.08) : Colors.transparent,
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
         onTap: onTap,
+        onLongPress: onLongPress,
         borderRadius: BorderRadius.circular(12),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),
-            border: selected
+            border: highlighted
                 ? Border.all(color: cs.primary.withValues(alpha: 0.4))
                 : null,
           ),
           child: Row(
             children: [
+              if (selectionMode) ...[
+                Checkbox(
+                  value: checked,
+                  onChanged: (_) => onTap(),
+                  visualDensity: VisualDensity.compact,
+                ),
+                const SizedBox(width: 4),
+              ],
               Container(
                 width: 40,
                 height: 40,
@@ -84,10 +120,32 @@ class TransactionTile extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
-                        TagBadge(
-                          text: LedgerFormat.txTypeLabel(tx.type),
-                          color: accent,
-                        ),
+                        if (tx.type != 'expense' && tx.type != 'income')
+                          TagBadge(
+                            text: LedgerFormat.txTypeLabel(tx.type),
+                            color: accent,
+                          ),
+                        if (tx.isSettledFromPending)
+                          TagBadge(
+                            text: '待扣已结',
+                            color: cs.primary,
+                          ),
+                        if (isCrossLinkedInView)
+                          TagBadge(
+                            text: '来自·${ctrl.ledgerName(tx.ledgerId)}',
+                            color: const Color(0xFF2563EB),
+                            background:
+                                const Color(0xFF2563EB).withValues(alpha: 0.1),
+                          )
+                        else if (tx.linkedLedgerIds.isNotEmpty)
+                          TagBadge(
+                            text: tx.linkedLedgerIds.length == 1
+                                ? '计入·${ctrl.ledgerName(tx.linkedLedgerIds.first)}'
+                                : '关联 ${tx.linkedLedgerIds.length} 账本',
+                            color: const Color(0xFF2563EB),
+                            background:
+                                const Color(0xFF2563EB).withValues(alpha: 0.1),
+                          ),
                         if (tx.isDeleted)
                           TagBadge(
                             text: '已删除',
@@ -97,20 +155,8 @@ class TransactionTile extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 4),
-                    if (tx.deletedAt != null)
-                      Text(
-                        '删除于 ${DateTime.parse(tx.deletedAt!).toLocal().toString().substring(0, 16)}',
-                        style: TextStyle(fontSize: 12, color: lc.textSecondary),
-                      ),
                     Text(
-                      [
-                        LedgerFormat.shortTime(tx.occurredAt),
-                        flowSummary,
-                        if (tx.merchant != null && tx.merchant!.isNotEmpty)
-                          tx.merchant!,
-                        if (tx.feeAmount.isPositive)
-                          '手续费 ${LedgerFormat.money(tx.feeAmount.amount)}',
-                      ].where((s) => s.isNotEmpty).join(' · '),
+                      subtitleParts.where((s) => s.isNotEmpty).join(' · '),
                       style: TextStyle(fontSize: 12, color: lc.textSecondary),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -152,7 +198,7 @@ class TransactionTile extends StatelessWidget {
     if (tx.type == 'adjustment') return Icons.tune_rounded;
     if (tx.type == 'merchant_topup') return Icons.add_card_rounded;
     if (cat != null) {
-      return LedgerIcons.forCategory(cat.icon, cat.id, cat.kind);
+      return LedgerIcons.forCategory(cat.icon, cat.id, cat.kind, name: cat.name);
     }
     return Icons.receipt_rounded;
   }
@@ -171,19 +217,29 @@ class TransactionTile extends StatelessWidget {
   }
 
   String _flowSummary(TransactionRecord tx, LedgerController ctrl) {
+    final chName = tx.paymentChannelId != null
+        ? '${ctrl.paymentChannelName(tx.paymentChannelId)} · '
+        : '';
     if (tx.type == 'transfer' || tx.type == 'merchant_topup') {
-      return '${ctrl.accountDisplayName(tx.fromAccountId)} → ${ctrl.accountDisplayName(tx.toAccountId)}';
+      final fromLabel = tx.fromAccountId == null
+          ? '不关联账户'
+          : ctrl.accountDisplayName(tx.fromAccountId);
+      return '$chName$fromLabel → ${ctrl.accountDisplayName(tx.toAccountId)}';
     }
     if (tx.type == 'income') {
-      return '入账 ${ctrl.accountDisplayName(tx.toAccountId)}';
+      return tx.toAccountId == null
+          ? '$chName不关联账户'
+          : '$chName入账 ${ctrl.accountDisplayName(tx.toAccountId)}';
     }
     if (tx.type == 'refund') {
-      return '退回 ${ctrl.accountDisplayName(tx.toAccountId)}';
+      return tx.toAccountId == null
+          ? '不关联账户'
+          : '退回 ${ctrl.accountDisplayName(tx.toAccountId)}';
     }
     if (tx.type == 'adjustment') {
       return ctrl.accountDisplayName(tx.accountId);
     }
-    return ctrl.accountDisplayName(tx.fromAccountId);
+    return '$chName${ctrl.accountDisplayName(tx.fromAccountId)}';
   }
 
   ({String amount, bool showPlus, Color color, String caption})

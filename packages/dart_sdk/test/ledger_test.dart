@@ -582,7 +582,7 @@ void main() {
         );
         await expectLater(
           write('wallets.save', {...ref(shop), 'prepaid': false}),
-          error('INVALID_ARGUMENT'),
+          error('WALLET_TYPE_CONFLICT'),
         );
         final custom = await write('wallets.save', {
           'name': '预付',

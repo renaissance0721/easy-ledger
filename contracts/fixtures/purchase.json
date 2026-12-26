@@ -35,6 +35,7 @@
         "amount": "0.00",
         "currency": "CNY"
       },
+      "linkedLedgerIds": [],
       "paid": {
         "amount": "8.00",
         "currency": "CNY"
@@ -95,6 +96,7 @@
         },
         "ledgerId": "ledger_daily"
       },
+      "displayTitle": "数字服务",
       "status": "posted",
       "syncState": "local_only",
       "businessDate": "2026-12-19",
@@ -116,9 +118,12 @@
           }
         }
       ],
+      "pocketChanges": [],
       "affectedAccountIds": [
         "acct_shop"
       ],
+      "ledgerId": "ledger_daily",
+      "linkedLedgerIds": [],
       "affectedLedgerIds": [
         "ledger_daily"
       ],

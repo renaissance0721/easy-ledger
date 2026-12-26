@@ -1,0 +1,25 @@
+{
+  "args": {
+    "csv": "date,type,accountId,categoryId,amount,note\n2026-12-19,expense,示例银行卡,餐饮,8.00,早餐"
+  },
+  "result": {
+    "added": 1,
+    "skipped": 0,
+    "canCommit": true,
+    "errors": [],
+    "previewId": "import_example"
+  },
+  "invalid": {
+    "added": 1,
+    "skipped": 0,
+    "canCommit": false,
+    "errors": [
+      {
+        "row": 3,
+        "code": "INVALID_ARGUMENT",
+        "message": "请携带时间与时区偏移",
+        "field": "occurredAt"
+      }
+    ]
+  }
+}

@@ -1,14 +1,20 @@
 import 'package:easy_ledger/easy_ledger.dart';
 import 'package:material_ui/material_ui.dart';
+import '../config/app_info.dart';
 import '../models/ledger_models.dart';
 import '../state/ledger_controller.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
 import '../widgets/ai_placeholder_widgets.dart';
+import '../widgets/app_toast.dart';
+import '../widgets/due_sync_dialog.dart';
+import '../widgets/ledger_manager_modal.dart';
 import '../widgets/state_views.dart';
 import 'categories_page.dart';
 import 'dashboard_page.dart';
+import 'pending_page.dart';
 import 'reports_page.dart';
+import 'schedules_page.dart';
 import 'settings_page.dart';
 import 'templates_page.dart';
 import 'transaction_form_page.dart';
@@ -19,6 +25,8 @@ import 'wallets_page.dart';
 enum AppRoute {
   dashboard,
   transactions,
+  pending,
+  schedules,
   reports,
   wallets,
   categories,
@@ -26,6 +34,7 @@ enum AppRoute {
   trash,
   aiAssistant,
   settings,
+  more,
 }
 
 class AdaptiveShell extends StatefulWidget {
@@ -42,47 +51,127 @@ class AdaptiveShell extends StatefulWidget {
   State<AdaptiveShell> createState() => _AdaptiveShellState();
 }
 
-class _AdaptiveShellState extends State<AdaptiveShell> {
+class _AdaptiveShellState extends State<AdaptiveShell>
+    with WidgetsBindingObserver {
   late AppRoute _route;
+  final Set<AppRoute> _mountedPrimaryTabs = <AppRoute>{};
+  int _lastPrimaryIndex = 0;
+  bool _initialDueSynced = false;
+  bool _dueDialogShowing = false;
+
+  static bool _isPrimaryTab(AppRoute r) =>
+      r == AppRoute.dashboard ||
+      r == AppRoute.transactions ||
+      r == AppRoute.reports;
+
+  static int _primaryTabIndex(AppRoute r) => switch (r) {
+        AppRoute.dashboard => 0,
+        AppRoute.transactions => 1,
+        AppRoute.reports => 2,
+        _ => 0,
+      };
 
   @override
   void initState() {
     super.initState();
     _route = widget.initialRoute;
+    if (_isPrimaryTab(_route)) {
+      _mountedPrimaryTabs.add(_route);
+      _lastPrimaryIndex = _primaryTabIndex(_route);
+    }
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _triggerDueSync());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!mounted) return;
+    final ctrl = LedgerScope.of(context);
+    if (state == AppLifecycleState.resumed) {
+      ctrl.setAppForeground(true);
+      _triggerDueSync(force: true);
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      ctrl.setAppForeground(false);
+    }
+  }
+
+  Future<void> _triggerDueSync({bool force = false}) async {
+    if (!mounted) return;
+    final ctrl = LedgerScope.of(context);
+    if (!ctrl.isReady || ctrl.maintenanceBusy) return;
+    if (!force && _initialDueSynced) return;
+    _initialDueSynced = true;
+
+    if (ctrl.isCloudSchedulerManaged) {
+      // Never run local schedules.syncDue while the VPS cloud scheduler owns
+      // due execution: only pull the authoritative cloud result.
+      await ctrl.runBackgroundSync(ignoreCooldown: true);
+      return;
+    }
+    if (ctrl.syncStatus.enabled && !ctrl.syncStatus.pausedAfterRestore) {
+      // Local scheduler mode with multi-device sync: pull first so an
+      // occurrence already posted by another device is visible before syncDue.
+      await ctrl.runBackgroundSync(ignoreCooldown: true);
+      if (!mounted || ctrl.isCloudSchedulerManaged) return;
+    }
+
+    final res = await ctrl.runDueSync();
+    if (!mounted || res == null) return;
+    if (res.postedCount > 0) {
+      AppToast.show(context, '已自动入账 ${res.postedCount} 笔到期周期计划');
+    }
+    if (ctrl.hasUnseenDueItems && !_dueDialogShowing) {
+      _dueDialogShowing = true;
+      final items = List<OccurrenceItem>.from(ctrl.unseenDueItems);
+      try {
+        await DueSyncDialog.show(context, items: items);
+      } finally {
+        _dueDialogShowing = false;
+        ctrl.markUnseenDueHandled(items);
+      }
+    }
   }
 
   Future<void> _openNewTransaction() async {
     final ctrl = LedgerScope.of(context);
-    final saved = await Navigator.of(context).push<TransactionRecord>(
+    final result = await Navigator.of(context).push<Object>(
       MaterialPageRoute(builder: (_) => const TransactionFormPage()),
     );
-    if (saved != null && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(LedgerFormat.syncStateLabel(saved.syncState)),
-          action: saved.undoOperationId != null
-              ? SnackBarAction(
-                  label: '撤销',
-                  onPressed: () async {
-                    try {
-                      await ctrl.undoOperation(saved.undoOperationId!);
-                      if (mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('已撤销上一步记账')),
-                        );
-                      }
-                    } catch (e) {
-                      if (mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(LedgerFormat.friendlyError(e))),
-                        );
-                      }
-                    }
-                  },
-                )
-              : null,
+    if (!mounted || result == null) return;
+    if (result is PendingOrder) {
+      AppToast.showUndoable(
+        context,
+        result.estimatedPaid != null
+            ? '已保存待扣款（预计 ${LedgerFormat.money(result.estimatedPaid!.amount)}）'
+            : '已保存未折算外币待扣款',
+        undoFeedback: '已撤销该笔待扣款',
+        onUndo: () => ctrl.cancelPending(
+          id: result.id,
+          expectedVersion: result.version,
         ),
       );
+      return;
+    }
+    if (result is TransactionRecord) {
+      if (result.undoOperationId != null) {
+        AppToast.showUndoable(
+          context,
+          LedgerFormat.syncStateLabel(result.syncState),
+          undoFeedback: '已撤销上一步记账',
+          onUndo: () => ctrl.undoOperation(result.undoOperationId!),
+        );
+      } else {
+        AppToast.show(context, LedgerFormat.syncStateLabel(result.syncState));
+      }
     }
   }
 
@@ -106,37 +195,122 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
         ),
       );
       if (saved != null && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('已通过模板“${tpl.name}”保存至本机')),
-        );
+        if (saved.undoOperationId != null) {
+          AppToast.showUndoable(
+            context,
+            '已通过模板“${tpl.name}”保存',
+            undoFeedback: '已撤销上一步记账',
+            onUndo: () => ctrl.undoOperation(saved.undoOperationId!),
+          );
+        } else {
+          AppToast.show(context, '已通过模板“${tpl.name}”保存');
+        }
       }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(LedgerFormat.friendlyError(e))),
-      );
+      AppToast.show(context, LedgerFormat.friendlyError(e),
+          tone: ToastTone.error);
     }
   }
 
-  Widget _buildBody() {
-    return switch (_route) {
-      AppRoute.dashboard => DashboardPage(
-          onOpenNewTransaction: _openNewTransaction,
-          onGoToWallets: () => setState(() => _route = AppRoute.wallets),
-          onGoToTransactions: () => setState(() => _route = AppRoute.transactions),
-          onGoToReports: () => setState(() => _route = AppRoute.reports),
-          onUseTemplate: _useTemplate,
+  void _pushMobilePage(AppRoute target) {
+    final page = switch (target) {
+      AppRoute.wallets => WalletsPage(
+          onOpenPending: () => _pushMobilePage(AppRoute.pending),
         ),
-      AppRoute.transactions =>
-        TransactionsPage(onOpenNewTransaction: _openNewTransaction),
-      AppRoute.reports => const ReportsPage(),
-      AppRoute.wallets => const WalletsPage(),
+      AppRoute.pending => const PendingPage(),
+      AppRoute.schedules => const SchedulesPage(),
       AppRoute.categories => const CategoriesPage(),
       AppRoute.templates => const TemplatesPage(),
       AppRoute.trash => const TrashPage(),
       AppRoute.aiAssistant => const AiAssistantPlaceholderPage(),
       AppRoute.settings =>
         SettingsPage(onSwitchToLocalFile: widget.onSwitchToLocalFile),
+      _ => null,
+    };
+    if (page == null) return;
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+  }
+
+  Widget _buildBody({required bool isMobile}) {
+    final isPrimary = _isPrimaryTab(_route);
+    if (isPrimary) {
+      _mountedPrimaryTabs.add(_route);
+      _lastPrimaryIndex = _primaryTabIndex(_route);
+    }
+
+    final primaryStack = IndexedStack(
+      index: _lastPrimaryIndex,
+      children: [
+        TickerMode(
+          enabled: isPrimary && _lastPrimaryIndex == 0,
+          child: _mountedPrimaryTabs.contains(AppRoute.dashboard)
+              ? DashboardPage(
+                  onOpenNewTransaction: _openNewTransaction,
+                  onGoToWallets: () => isMobile
+                      ? _pushMobilePage(AppRoute.wallets)
+                      : setState(() => _route = AppRoute.wallets),
+                  onGoToTransactions: () =>
+                      setState(() => _route = AppRoute.transactions),
+                  onGoToReports: () =>
+                      setState(() => _route = AppRoute.reports),
+                  onGoToPending: () => isMobile
+                      ? _pushMobilePage(AppRoute.pending)
+                      : setState(() => _route = AppRoute.pending),
+                  onGoToSchedules: () => isMobile
+                      ? _pushMobilePage(AppRoute.schedules)
+                      : setState(() => _route = AppRoute.schedules),
+                  onUseTemplate: _useTemplate,
+                )
+              : const SizedBox.shrink(),
+        ),
+        TickerMode(
+          enabled: isPrimary && _lastPrimaryIndex == 1,
+          child: _mountedPrimaryTabs.contains(AppRoute.transactions)
+              ? TransactionsPage(onOpenNewTransaction: _openNewTransaction)
+              : const SizedBox.shrink(),
+        ),
+        TickerMode(
+          enabled: isPrimary && _lastPrimaryIndex == 2,
+          child: _mountedPrimaryTabs.contains(AppRoute.reports)
+              ? const ReportsPage()
+              : const SizedBox.shrink(),
+        ),
+      ],
+    );
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        TickerMode(
+          enabled: isPrimary,
+          child: Offstage(
+            offstage: !isPrimary,
+            child: primaryStack,
+          ),
+        ),
+        if (!isPrimary) _buildSecondaryBody(isMobile: isMobile),
+      ],
+    );
+  }
+
+  Widget _buildSecondaryBody({required bool isMobile}) {
+    return switch (_route) {
+      AppRoute.pending => const PendingPage(),
+      AppRoute.schedules => const SchedulesPage(),
+      AppRoute.wallets => WalletsPage(
+          onOpenPending: () => isMobile
+              ? _pushMobilePage(AppRoute.pending)
+              : setState(() => _route = AppRoute.pending),
+        ),
+      AppRoute.categories => const CategoriesPage(),
+      AppRoute.templates => const TemplatesPage(),
+      AppRoute.trash => const TrashPage(),
+      AppRoute.aiAssistant => const AiAssistantPlaceholderPage(),
+      AppRoute.settings =>
+        SettingsPage(onSwitchToLocalFile: widget.onSwitchToLocalFile),
+      AppRoute.more => _MobileMorePage(onOpenRoute: _pushMobilePage),
+      _ => const SizedBox.shrink(),
     };
   }
 
@@ -151,6 +325,9 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
     if (_route == AppRoute.aiAssistant && !ctrl.showAiPreviewSlots) {
       _route = AppRoute.dashboard;
     }
+    if ((isDesktop || isTablet) && _route == AppRoute.more) {
+      _route = AppRoute.dashboard;
+    }
 
     if (isDesktop) {
       return Scaffold(
@@ -159,10 +336,11 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
             _DesktopSidebar(
               current: _route,
               showAiSlot: ctrl.showAiPreviewSlots,
+              pendingCount: ctrl.pendingSummary.pendingCount,
               onSelect: (r) => setState(() => _route = r),
               onNewTransaction: _openNewTransaction,
             ),
-            Expanded(child: _buildBody()),
+            Expanded(child: _buildBody(isMobile: false)),
           ],
         ),
       );
@@ -172,6 +350,8 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
       final railRoutes = [
         AppRoute.dashboard,
         AppRoute.transactions,
+        AppRoute.pending,
+        AppRoute.schedules,
         AppRoute.reports,
         AppRoute.wallets,
         AppRoute.categories,
@@ -207,111 +387,368 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
               ],
             ),
             VerticalDivider(width: 1, color: context.ledgerColors.borderSubtle),
-            Expanded(child: _buildBody()),
+            Expanded(child: _buildBody(isMobile: false)),
           ],
         ),
       );
     }
 
-    // Android / Mobile layout: Bottom Navigation + Quick Entry FAB + "More" sheet
-    final bottomIndex = switch (_route) {
-      AppRoute.dashboard => 0,
-      AppRoute.transactions => 1,
-      AppRoute.reports => 2,
-      AppRoute.wallets => 3,
-      _ => 4,
-    };
+    // Android / Mobile layout (Option B): Fixed Bottom Bar [首页 | 明细 | + | 统计 | 更多]
+    // No floating FAB; "更多" is a full page pushing sub-routes with native back navigation.
+    return PopScope(
+      canPop: _route == AppRoute.dashboard,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _route != AppRoute.dashboard) {
+          setState(() => _route = AppRoute.dashboard);
+        }
+      },
+      child: Scaffold(
+        body: _buildBody(isMobile: true),
+        bottomNavigationBar: _MobileBottomBar(
+          current: _route,
+          pendingCount: ctrl.pendingSummary.pendingCount,
+          onSelect: (r) => setState(() => _route = r),
+          onNewTransaction: _openNewTransaction,
+        ),
+      ),
+    );
+  }
+}
+
+class _MobileBottomBar extends StatelessWidget {
+  final AppRoute current;
+  final int pendingCount;
+  final ValueChanged<AppRoute> onSelect;
+  final VoidCallback onNewTransaction;
+
+  const _MobileBottomBar({
+    required this.current,
+    required this.pendingCount,
+    required this.onSelect,
+    required this.onNewTransaction,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final lc = context.ledgerColors;
+    final bg = Theme.of(context).cardTheme.color ?? cs.surface;
+    final isMoreSelected = current == AppRoute.more ||
+        current == AppRoute.wallets ||
+        current == AppRoute.pending ||
+        current == AppRoute.schedules ||
+        current == AppRoute.categories ||
+        current == AppRoute.templates ||
+        current == AppRoute.trash ||
+        current == AppRoute.aiAssistant ||
+        current == AppRoute.settings;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: bg,
+        border: Border(top: BorderSide(color: lc.borderSubtle)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 64,
+          child: Row(
+            children: [
+              _BottomNavTab(
+                icon: Icons.dashboard_outlined,
+                selectedIcon: Icons.dashboard_rounded,
+                label: '首页',
+                selected: current == AppRoute.dashboard,
+                onTap: () => onSelect(AppRoute.dashboard),
+              ),
+              _BottomNavTab(
+                icon: Icons.receipt_long_outlined,
+                selectedIcon: Icons.receipt_long_rounded,
+                label: '明细',
+                selected: current == AppRoute.transactions,
+                onTap: () => onSelect(AppRoute.transactions),
+              ),
+              Expanded(
+                child: Center(
+                  child: Tooltip(
+                    message: '记一笔',
+                    child: Semantics(
+                      label: '快捷记账',
+                      button: true,
+                      child: Material(
+                        key: const Key('mobile_quick_add_btn'),
+                        color: cs.primary,
+                        borderRadius: BorderRadius.circular(16),
+                        elevation: 2,
+                        shadowColor: cs.primary.withValues(alpha: 0.35),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: onNewTransaction,
+                          child: const SizedBox(
+                            width: 48,
+                            height: 40,
+                            child: Icon(
+                              Icons.add_rounded,
+                              color: Colors.white,
+                              size: 26,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              _BottomNavTab(
+                icon: Icons.pie_chart_outline_rounded,
+                selectedIcon: Icons.pie_chart_rounded,
+                label: '统计',
+                selected: current == AppRoute.reports,
+                onTap: () => onSelect(AppRoute.reports),
+              ),
+              _BottomNavTab(
+                icon: Icons.grid_view_outlined,
+                selectedIcon: Icons.grid_view_rounded,
+                label: '更多',
+                selected: isMoreSelected,
+                badgeCount: pendingCount,
+                onTap: () => onSelect(AppRoute.more),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BottomNavTab extends StatelessWidget {
+  final IconData icon;
+  final IconData selectedIcon;
+  final String label;
+  final bool selected;
+  final int badgeCount;
+  final VoidCallback onTap;
+
+  const _BottomNavTab({
+    required this.icon,
+    required this.selectedIcon,
+    required this.label,
+    required this.selected,
+    this.badgeCount = 0,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final lc = context.ledgerColors;
+    final color = selected ? cs.primary : lc.textSecondary;
+
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Icon(selected ? selectedIcon : icon, size: 22, color: color),
+                if (badgeCount > 0)
+                  Positioned(
+                    right: -6,
+                    top: -3,
+                    child: Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: lc.warning,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 3),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: color,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MobileMorePage extends StatelessWidget {
+  final ValueChanged<AppRoute> onOpenRoute;
+
+  const _MobileMorePage({required this.onOpenRoute});
+
+  @override
+  Widget build(BuildContext context) {
+    final ctrl = LedgerScope.of(context);
+    final lc = context.ledgerColors;
+    final cs = Theme.of(context).colorScheme;
+    final walletCount = ctrl.wallets?.items.length ?? 0;
+    final availableAmt = ctrl.wallets?.available.amount ?? '0.00';
 
     return Scaffold(
-      body: _buildBody(),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _openNewTransaction,
-        tooltip: '快捷记账',
-        child: const Icon(Icons.add_rounded, size: 26),
-      ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: bottomIndex,
-        onDestinationSelected: (i) {
-          switch (i) {
-            case 0:
-              setState(() => _route = AppRoute.dashboard);
-            case 1:
-              setState(() => _route = AppRoute.transactions);
-            case 2:
-              setState(() => _route = AppRoute.reports);
-            case 3:
-              setState(() => _route = AppRoute.wallets);
-            case 4:
-              _openMobileMoreMenu(context, ctrl);
-          }
-        },
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.dashboard_outlined),
-            selectedIcon: Icon(Icons.dashboard_rounded),
-            label: '首页',
+      appBar: AppBar(title: const Text('更多')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          _MoreGroupTitle('资产与账务'),
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                ListTile(
+                  leading: Icon(Icons.account_balance_wallet_outlined,
+                      color: cs.primary),
+                  title: const Text('钱包'),
+                  subtitle: Text(
+                    '$walletCount 个账户 · 可提现 ${LedgerFormat.money(availableAmt)}',
+                    style: TextStyle(fontSize: 12, color: lc.textSecondary),
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => onOpenRoute(AppRoute.wallets),
+                ),
+                const Divider(),
+                ListTile(
+                  leading: Icon(Icons.hourglass_empty_rounded,
+                      color: lc.warning),
+                  title: const Text('待扣款'),
+                  subtitle: Text(
+                    ctrl.pendingSummary.pendingCount > 0
+                        ? '${ctrl.pendingSummary.pendingCount} 笔待确认实扣'
+                        : '暂无待扣款',
+                    style: TextStyle(fontSize: 12, color: lc.textSecondary),
+                  ),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (ctrl.pendingSummary.pendingCount > 0) ...[
+                        TagBadge(
+                          text: '${ctrl.pendingSummary.pendingCount}',
+                          color: lc.warning,
+                          background: lc.warningContainer,
+                        ),
+                        const SizedBox(width: 4),
+                      ],
+                      const Icon(Icons.chevron_right_rounded),
+                    ],
+                  ),
+                  onTap: () => onOpenRoute(AppRoute.pending),
+                ),
+                const Divider(),
+                ListTile(
+                  leading: const Icon(Icons.event_repeat_rounded),
+                  title: const Text('周期计划'),
+                  subtitle: Text(
+                    '定时记账与月历视图',
+                    style: TextStyle(fontSize: 12, color: lc.textSecondary),
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => onOpenRoute(AppRoute.schedules),
+                ),
+                const Divider(),
+                ListTile(
+                  leading: const Icon(Icons.menu_book_outlined),
+                  title: const Text('多账本管理'),
+                  subtitle: Text(
+                    '当前：${ctrl.activeLedgerLabel}',
+                    style: TextStyle(fontSize: 12, color: lc.textSecondary),
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => LedgerManagerModal.show(context),
+                ),
+              ],
+            ),
           ),
-          NavigationDestination(
-            icon: Icon(Icons.receipt_long_outlined),
-            selectedIcon: Icon(Icons.receipt_long_rounded),
-            label: '明细',
+          const SizedBox(height: 16),
+          _MoreGroupTitle('管理工具'),
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.category_outlined),
+                  title: const Text('分类管理'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => onOpenRoute(AppRoute.categories),
+                ),
+                const Divider(),
+                ListTile(
+                  leading: const Icon(Icons.bookmark_border_rounded),
+                  title: const Text('记账模板'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => onOpenRoute(AppRoute.templates),
+                ),
+                const Divider(),
+                ListTile(
+                  leading: const Icon(Icons.delete_outline_rounded),
+                  title: const Text('回收站'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => onOpenRoute(AppRoute.trash),
+                ),
+              ],
+            ),
           ),
-          NavigationDestination(
-            icon: Icon(Icons.pie_chart_outline_rounded),
-            selectedIcon: Icon(Icons.pie_chart_rounded),
-            label: '统计',
+          const SizedBox(height: 16),
+          _MoreGroupTitle('助手与偏好'),
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                if (ctrl.showAiPreviewSlots) ...[
+                  ListTile(
+                    leading: Icon(Icons.auto_awesome_rounded,
+                        color: lc.prepaid),
+                    title: const Text('AI 助手'),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => onOpenRoute(AppRoute.aiAssistant),
+                  ),
+                  const Divider(),
+                ],
+                ListTile(
+                  leading: const Icon(Icons.settings_outlined),
+                  title: const Text('设置'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => onOpenRoute(AppRoute.settings),
+                ),
+              ],
+            ),
           ),
-          NavigationDestination(
-            icon: Icon(Icons.account_balance_wallet_outlined),
-            selectedIcon: Icon(Icons.account_balance_wallet_rounded),
-            label: '钱包',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.grid_view_outlined),
-            selectedIcon: Icon(Icons.grid_view_rounded),
-            label: '更多',
-          ),
+          const SizedBox(height: 24),
         ],
       ),
     );
   }
+}
 
-  void _openMobileMoreMenu(BuildContext context, LedgerController ctrl) {
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  '管理与工具',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-                ),
-              ),
-            ),
-            for (final r in [
-              AppRoute.categories,
-              AppRoute.templates,
-              AppRoute.trash,
-              if (ctrl.showAiPreviewSlots) AppRoute.aiAssistant,
-              AppRoute.settings,
-            ])
-              ListTile(
-                leading: Icon(_routeIcon(r, _route == r)),
-                title: Text(_routeLabel(r)),
-                selected: _route == r,
-                onTap: () {
-                  Navigator.of(ctx).pop();
-                  setState(() => _route = r);
-                },
-              ),
-            const SizedBox(height: 12),
-          ],
+class _MoreGroupTitle extends StatelessWidget {
+  final String text;
+
+  const _MoreGroupTitle(this.text);
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 12.5,
+          fontWeight: FontWeight.w700,
+          color: context.ledgerColors.textSecondary,
         ),
       ),
     );
@@ -321,19 +758,20 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
 class _DesktopSidebar extends StatelessWidget {
   final AppRoute current;
   final bool showAiSlot;
+  final int pendingCount;
   final ValueChanged<AppRoute> onSelect;
   final VoidCallback onNewTransaction;
 
   const _DesktopSidebar({
     required this.current,
     required this.showAiSlot,
+    required this.pendingCount,
     required this.onSelect,
     required this.onNewTransaction,
   });
 
   @override
   Widget build(BuildContext context) {
-    final ctrl = LedgerScope.of(context);
     final cs = Theme.of(context).colorScheme;
     final lc = context.ledgerColors;
     final cardBg = Theme.of(context).cardTheme.color ?? cs.surface;
@@ -378,7 +816,7 @@ class _DesktopSidebar extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        '离线个人账本 v0.1',
+                        '离线个人账本 ${AppInfo.displayVersion}',
                         style: TextStyle(fontSize: 11, color: lc.textSecondary),
                       ),
                     ],
@@ -400,7 +838,13 @@ class _DesktopSidebar extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 10),
+          // Active Ledger Switcher
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 14),
+            child: LedgerSwitcherButton(expanded: true),
+          ),
+          const SizedBox(height: 14),
 
           // Nav Groups
           Expanded(
@@ -411,6 +855,7 @@ class _DesktopSidebar extends StatelessWidget {
                 for (final r in [
                   AppRoute.dashboard,
                   AppRoute.transactions,
+                  AppRoute.pending,
                   AppRoute.reports,
                   AppRoute.wallets,
                 ])
@@ -418,11 +863,13 @@ class _DesktopSidebar extends StatelessWidget {
                     icon: _routeIcon(r, current == r),
                     label: _routeLabel(r),
                     selected: current == r,
+                    badgeCount: r == AppRoute.pending ? pendingCount : 0,
                     onTap: () => onSelect(r),
                   ),
                 const SizedBox(height: 14),
                 _SidebarGroupLabel('管理工具'),
                 for (final r in [
+                  AppRoute.schedules,
                   AppRoute.categories,
                   AppRoute.templates,
                   AppRoute.trash,
@@ -435,7 +882,7 @@ class _DesktopSidebar extends StatelessWidget {
                   ),
                 if (showAiSlot) ...[
                   const SizedBox(height: 14),
-                  _SidebarGroupLabel('智能助手（预留）'),
+                  const _SidebarGroupLabel('智能助手'),
                   _SidebarItem(
                     icon: Icons.auto_awesome_rounded,
                     label: 'AI 助手',
@@ -448,26 +895,15 @@ class _DesktopSidebar extends StatelessWidget {
             ),
           ),
 
-          // Footer: View switch + Settings
+          // Footer: Settings
           Divider(color: lc.borderSubtle),
           Padding(
             padding: const EdgeInsets.all(12),
-            child: Column(
-              children: [
-                Center(
-                  child: ViewModeSwitcher(
-                    view: ctrl.view,
-                    onChanged: ctrl.setView,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                _SidebarItem(
-                  icon: _routeIcon(AppRoute.settings, current == AppRoute.settings),
-                  label: '设置与偏好',
-                  selected: current == AppRoute.settings,
-                  onTap: () => onSelect(AppRoute.settings),
-                ),
-              ],
+            child: _SidebarItem(
+              icon: _routeIcon(AppRoute.settings, current == AppRoute.settings),
+              label: '设置与偏好',
+              selected: current == AppRoute.settings,
+              onTap: () => onSelect(AppRoute.settings),
             ),
           ),
         ],
@@ -503,6 +939,7 @@ class _SidebarItem extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
   final Color? accentColor;
+  final int badgeCount;
 
   const _SidebarItem({
     required this.icon,
@@ -510,6 +947,7 @@ class _SidebarItem extends StatelessWidget {
     required this.selected,
     required this.onTap,
     this.accentColor,
+    this.badgeCount = 0,
   });
 
   @override
@@ -545,6 +983,12 @@ class _SidebarItem extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (badgeCount > 0)
+                  TagBadge(
+                    text: '$badgeCount',
+                    color: lc.warning,
+                    background: lc.warningContainer,
+                  ),
               ],
             ),
           ),
@@ -559,6 +1003,10 @@ IconData _routeIcon(AppRoute r, bool selected) => switch (r) {
         selected ? Icons.dashboard_rounded : Icons.dashboard_outlined,
       AppRoute.transactions =>
         selected ? Icons.receipt_long_rounded : Icons.receipt_long_outlined,
+      AppRoute.pending => selected
+          ? Icons.hourglass_top_rounded
+          : Icons.hourglass_empty_rounded,
+      AppRoute.schedules => Icons.event_repeat_rounded,
       AppRoute.reports =>
         selected ? Icons.pie_chart_rounded : Icons.pie_chart_outline_rounded,
       AppRoute.wallets => selected
@@ -573,16 +1021,21 @@ IconData _routeIcon(AppRoute r, bool selected) => switch (r) {
       AppRoute.aiAssistant => Icons.auto_awesome_rounded,
       AppRoute.settings =>
         selected ? Icons.settings_rounded : Icons.settings_outlined,
+      AppRoute.more =>
+        selected ? Icons.grid_view_rounded : Icons.grid_view_outlined,
     };
 
 String _routeLabel(AppRoute r) => switch (r) {
       AppRoute.dashboard => '首页概览',
       AppRoute.transactions => '交易明细',
-      AppRoute.reports => '双视图统计',
-      AppRoute.wallets => '钱包账户',
+      AppRoute.pending => '待扣款',
+      AppRoute.schedules => '周期计划',
+      AppRoute.reports => '图表统计',
+      AppRoute.wallets => '钱包',
       AppRoute.categories => '分类管理',
       AppRoute.templates => '记账模板',
       AppRoute.trash => '回收站',
       AppRoute.aiAssistant => 'AI 助手',
       AppRoute.settings => '设置',
+      AppRoute.more => '更多',
     };

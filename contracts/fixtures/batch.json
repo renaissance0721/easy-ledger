@@ -1,0 +1,1231 @@
+{
+  "setup": {
+    "wallets": {
+      "items": [
+        {
+          "type": "bank",
+          "withdrawable": true,
+          "currency": "CNY",
+          "typeConflict": false,
+          "canReconfigure": false,
+          "canPurge": false,
+          "linkedRecordCount": 4,
+          "deleted": false,
+          "pendingAmount": {
+            "amount": "0.00",
+            "currency": "CNY"
+          },
+          "pendingCount": 0,
+          "unpricedPendingCount": 0,
+          "availableComplete": true,
+          "availableBalance": {
+            "amount": "10010.00",
+            "currency": "CNY"
+          },
+          "id": "w_batch_bank",
+          "name": "示例银行卡",
+          "version": 1,
+          "archived": false,
+          "prepaid": false,
+          "includeInAssets": true,
+          "accountId": "acct_batch_bank",
+          "opening": {
+            "amount": "10000.00",
+            "currency": "CNY"
+          },
+          "openingDate": "2025-01-01",
+          "balance": {
+            "amount": "10010.00",
+            "currency": "CNY"
+          },
+          "cnyBalance": {
+            "amount": "10010.00",
+            "currency": "CNY"
+          },
+          "unpricedPocketCount": 0,
+          "multiCurrency": false,
+          "pockets": [
+            {
+              "currency": "CNY",
+              "currencyName": "人民币",
+              "symbol": "¥",
+              "digits": 2,
+              "opening": {
+                "amount": "10000.00",
+                "currency": "CNY"
+              },
+              "openingDate": "2025-01-01",
+              "balance": {
+                "amount": "10010.00",
+                "currency": "CNY"
+              },
+              "cnyEquivalent": {
+                "amount": "10010.00",
+                "currency": "CNY"
+              },
+              "rate": "1",
+              "rateDate": "2026-12-19",
+              "priced": true,
+              "canRemove": false
+            }
+          ]
+        },
+        {
+          "type": "bank",
+          "withdrawable": true,
+          "currency": "CNY",
+          "typeConflict": false,
+          "canReconfigure": true,
+          "canPurge": true,
+          "linkedRecordCount": 0,
+          "deleted": false,
+          "pendingAmount": {
+            "amount": "0.00",
+            "currency": "CNY"
+          },
+          "pendingCount": 0,
+          "unpricedPendingCount": 0,
+          "availableComplete": true,
+          "availableBalance": {
+            "amount": "200.00",
+            "currency": "CNY"
+          },
+          "id": "w_batch_bank2",
+          "name": "备选银行卡",
+          "version": 1,
+          "archived": false,
+          "prepaid": false,
+          "includeInAssets": true,
+          "accountId": "acct_batch_bank2",
+          "opening": {
+            "amount": "200.00",
+            "currency": "CNY"
+          },
+          "openingDate": "2025-01-01",
+          "balance": {
+            "amount": "200.00",
+            "currency": "CNY"
+          },
+          "cnyBalance": {
+            "amount": "200.00",
+            "currency": "CNY"
+          },
+          "unpricedPocketCount": 0,
+          "multiCurrency": false,
+          "pockets": [
+            {
+              "currency": "CNY",
+              "currencyName": "人民币",
+              "symbol": "¥",
+              "digits": 2,
+              "opening": {
+                "amount": "200.00",
+                "currency": "CNY"
+              },
+              "openingDate": "2025-01-01",
+              "balance": {
+                "amount": "200.00",
+                "currency": "CNY"
+              },
+              "cnyEquivalent": {
+                "amount": "200.00",
+                "currency": "CNY"
+              },
+              "rate": "1",
+              "rateDate": "2026-12-19",
+              "priced": true,
+              "canRemove": false
+            }
+          ]
+        },
+        {
+          "type": "cash",
+          "withdrawable": true,
+          "currency": "CNY",
+          "typeConflict": false,
+          "canReconfigure": false,
+          "canPurge": false,
+          "linkedRecordCount": 1,
+          "deleted": false,
+          "pendingAmount": {
+            "amount": "0.00",
+            "currency": "CNY"
+          },
+          "pendingCount": 0,
+          "unpricedPendingCount": 0,
+          "availableComplete": true,
+          "availableBalance": {
+            "amount": "140.00",
+            "currency": "CNY"
+          },
+          "id": "w_batch_cash",
+          "name": "现金",
+          "version": 1,
+          "archived": false,
+          "prepaid": false,
+          "includeInAssets": true,
+          "accountId": "acct_batch_cash",
+          "opening": {
+            "amount": "100.00",
+            "currency": "CNY"
+          },
+          "openingDate": "2025-01-01",
+          "balance": {
+            "amount": "140.00",
+            "currency": "CNY"
+          },
+          "cnyBalance": {
+            "amount": "140.00",
+            "currency": "CNY"
+          },
+          "unpricedPocketCount": 0,
+          "multiCurrency": false,
+          "pockets": [
+            {
+              "currency": "CNY",
+              "currencyName": "人民币",
+              "symbol": "¥",
+              "digits": 2,
+              "opening": {
+                "amount": "100.00",
+                "currency": "CNY"
+              },
+              "openingDate": "2025-01-01",
+              "balance": {
+                "amount": "140.00",
+                "currency": "CNY"
+              },
+              "cnyEquivalent": {
+                "amount": "140.00",
+                "currency": "CNY"
+              },
+              "rate": "1",
+              "rateDate": "2026-12-19",
+              "priced": true,
+              "canRemove": false
+            }
+          ]
+        }
+      ],
+      "balance": {
+        "amount": "10350.00",
+        "currency": "CNY"
+      },
+      "available": {
+        "amount": "10350.00",
+        "currency": "CNY"
+      },
+      "pendingAmount": {
+        "amount": "0.00",
+        "currency": "CNY"
+      },
+      "pendingCount": 0,
+      "unpricedPendingCount": 0,
+      "availableComplete": true,
+      "prepaid": {
+        "amount": "0.00",
+        "currency": "CNY"
+      }
+    },
+    "transactions": [
+      {
+        "id": "tx_batch_expense_a",
+        "version": 1,
+        "type": "expense",
+        "draft": {
+          "type": "expense",
+          "occurredAt": "2026-12-19T09:00:00+08:00",
+          "fromAccountId": "acct_batch_bank",
+          "categoryId": "cat_food",
+          "note": "午餐",
+          "paid": {
+            "currency": "CNY",
+            "amount": "30"
+          },
+          "ledgerId": "ledger_daily"
+        },
+        "displayTitle": "午餐",
+        "status": "posted",
+        "syncState": "local_only",
+        "businessDate": "2026-12-19",
+        "modifiedAt": "2026-12-19T04:00:00.000Z",
+        "principal": {
+          "amount": "30.00",
+          "currency": "CNY"
+        },
+        "feeAmount": {
+          "amount": "0.00",
+          "currency": "CNY"
+        },
+        "accountChanges": [
+          {
+            "accountId": "acct_batch_bank",
+            "delta": {
+              "amount": "-30.00",
+              "currency": "CNY"
+            }
+          }
+        ],
+        "pocketChanges": [],
+        "affectedAccountIds": [
+          "acct_batch_bank"
+        ],
+        "ledgerId": "ledger_daily",
+        "linkedLedgerIds": [],
+        "affectedLedgerIds": [
+          "ledger_daily"
+        ],
+        "reportImpact": {
+          "cash": {
+            "expenseDelta": {
+              "amount": "30.00",
+              "currency": "CNY"
+            },
+            "incomeDelta": {
+              "amount": "0.00",
+              "currency": "CNY"
+            }
+          },
+          "consumption": {
+            "expenseDelta": {
+              "amount": "30.00",
+              "currency": "CNY"
+            },
+            "incomeDelta": {
+              "amount": "0.00",
+              "currency": "CNY"
+            }
+          }
+        },
+        "allowedActions": [
+          "edit",
+          "delete",
+          "refund"
+        ],
+        "undoOperationId": "op_batch_tx_expense_a"
+      },
+      {
+        "id": "tx_batch_expense_b",
+        "version": 1,
+        "type": "expense",
+        "draft": {
+          "type": "expense",
+          "occurredAt": "2026-12-19T09:10:00+08:00",
+          "fromAccountId": "acct_batch_bank",
+          "categoryId": "cat_food",
+          "note": "早餐",
+          "paid": {
+            "currency": "CNY",
+            "amount": "20"
+          },
+          "ledgerId": "ledger_daily"
+        },
+        "displayTitle": "早餐",
+        "status": "posted",
+        "syncState": "local_only",
+        "businessDate": "2026-12-19",
+        "modifiedAt": "2026-12-19T04:00:00.000Z",
+        "principal": {
+          "amount": "20.00",
+          "currency": "CNY"
+        },
+        "feeAmount": {
+          "amount": "0.00",
+          "currency": "CNY"
+        },
+        "accountChanges": [
+          {
+            "accountId": "acct_batch_bank",
+            "delta": {
+              "amount": "-20.00",
+              "currency": "CNY"
+            }
+          }
+        ],
+        "pocketChanges": [],
+        "affectedAccountIds": [
+          "acct_batch_bank"
+        ],
+        "ledgerId": "ledger_daily",
+        "linkedLedgerIds": [],
+        "affectedLedgerIds": [
+          "ledger_daily"
+        ],
+        "reportImpact": {
+          "cash": {
+            "expenseDelta": {
+              "amount": "20.00",
+              "currency": "CNY"
+            },
+            "incomeDelta": {
+              "amount": "0.00",
+              "currency": "CNY"
+            }
+          },
+          "consumption": {
+            "expenseDelta": {
+              "amount": "20.00",
+              "currency": "CNY"
+            },
+            "incomeDelta": {
+              "amount": "0.00",
+              "currency": "CNY"
+            }
+          }
+        },
+        "allowedActions": [
+          "edit",
+          "delete",
+          "refund"
+        ],
+        "undoOperationId": "op_batch_tx_expense_b"
+      },
+      {
+        "id": "tx_batch_income",
+        "version": 1,
+        "type": "income",
+        "draft": {
+          "type": "income",
+          "occurredAt": "2026-12-19T09:20:00+08:00",
+          "toAccountId": "acct_batch_bank",
+          "categoryId": "cat_salary",
+          "note": "兼职收入",
+          "received": {
+            "currency": "CNY",
+            "amount": "100"
+          },
+          "ledgerId": "ledger_daily"
+        },
+        "displayTitle": "兼职收入",
+        "status": "posted",
+        "syncState": "local_only",
+        "businessDate": "2026-12-19",
+        "modifiedAt": "2026-12-19T04:00:00.000Z",
+        "principal": {
+          "amount": "100.00",
+          "currency": "CNY"
+        },
+        "feeAmount": {
+          "amount": "0.00",
+          "currency": "CNY"
+        },
+        "accountChanges": [
+          {
+            "accountId": "acct_batch_bank",
+            "delta": {
+              "amount": "100.00",
+              "currency": "CNY"
+            }
+          }
+        ],
+        "pocketChanges": [],
+        "affectedAccountIds": [
+          "acct_batch_bank"
+        ],
+        "ledgerId": "ledger_daily",
+        "linkedLedgerIds": [],
+        "affectedLedgerIds": [
+          "ledger_daily"
+        ],
+        "reportImpact": {
+          "cash": {
+            "expenseDelta": {
+              "amount": "0.00",
+              "currency": "CNY"
+            },
+            "incomeDelta": {
+              "amount": "100.00",
+              "currency": "CNY"
+            }
+          },
+          "consumption": {
+            "expenseDelta": {
+              "amount": "0.00",
+              "currency": "CNY"
+            },
+            "incomeDelta": {
+              "amount": "100.00",
+              "currency": "CNY"
+            }
+          }
+        },
+        "allowedActions": [
+          "edit",
+          "delete"
+        ],
+        "undoOperationId": "op_batch_tx_income"
+      },
+      {
+        "id": "tx_batch_transfer",
+        "version": 1,
+        "type": "transfer",
+        "draft": {
+          "type": "transfer",
+          "occurredAt": "2026-12-19T09:30:00+08:00",
+          "fromAccountId": "acct_batch_bank",
+          "toAccountId": "acct_batch_cash",
+          "note": "取现",
+          "paid": {
+            "currency": "CNY",
+            "amount": "40"
+          },
+          "ledgerId": "ledger_daily",
+          "fee": {
+            "mode": "none"
+          }
+        },
+        "displayTitle": "取现",
+        "status": "posted",
+        "syncState": "local_only",
+        "businessDate": "2026-12-19",
+        "modifiedAt": "2026-12-19T04:00:00.000Z",
+        "principal": {
+          "amount": "40.00",
+          "currency": "CNY"
+        },
+        "feeAmount": {
+          "amount": "0.00",
+          "currency": "CNY"
+        },
+        "accountChanges": [
+          {
+            "accountId": "acct_batch_bank",
+            "delta": {
+              "amount": "-40.00",
+              "currency": "CNY"
+            }
+          },
+          {
+            "accountId": "acct_batch_cash",
+            "delta": {
+              "amount": "40.00",
+              "currency": "CNY"
+            }
+          }
+        ],
+        "pocketChanges": [],
+        "affectedAccountIds": [
+          "acct_batch_bank",
+          "acct_batch_cash"
+        ],
+        "ledgerId": "ledger_daily",
+        "linkedLedgerIds": [],
+        "affectedLedgerIds": [
+          "ledger_daily"
+        ],
+        "reportImpact": {
+          "cash": {
+            "expenseDelta": {
+              "amount": "0.00",
+              "currency": "CNY"
+            },
+            "incomeDelta": {
+              "amount": "0.00",
+              "currency": "CNY"
+            }
+          },
+          "consumption": {
+            "expenseDelta": {
+              "amount": "0.00",
+              "currency": "CNY"
+            },
+            "incomeDelta": {
+              "amount": "0.00",
+              "currency": "CNY"
+            }
+          }
+        },
+        "allowedActions": [
+          "edit",
+          "delete"
+        ],
+        "undoOperationId": "op_batch_tx_transfer"
+      }
+    ]
+  },
+  "changeCategory": {
+    "previewArgs": {
+      "action": "change_category",
+      "categoryId": "cat_service",
+      "transactionIds": [
+        "tx_batch_expense_a",
+        "tx_batch_expense_b",
+        "tx_batch_income",
+        "tx_batch_transfer"
+      ],
+      "skipInapplicable": true
+    },
+    "preview": {
+      "action": "change_category",
+      "totalMatched": 4,
+      "affectedCount": 2,
+      "skippedCount": 2,
+      "affectedIds": [
+        "tx_batch_expense_a",
+        "tx_batch_expense_b"
+      ],
+      "skippedItems": [
+        {
+          "id": "tx_batch_income",
+          "displayTitle": "兼职收入",
+          "code": "CATEGORY_KIND_MISMATCH",
+          "message": "收入交易只能选择收入分类"
+        },
+        {
+          "id": "tx_batch_transfer",
+          "displayTitle": "取现",
+          "code": "NOT_APPLICABLE",
+          "message": "转账涉及多个账户，不能批量修改分类"
+        }
+      ],
+      "walletDeltas": [],
+      "canCommit": true,
+      "previewId": "pv_batch_category"
+    },
+    "strictPreview": {
+      "action": "change_category",
+      "totalMatched": 4,
+      "affectedCount": 2,
+      "skippedCount": 2,
+      "affectedIds": [
+        "tx_batch_expense_a",
+        "tx_batch_expense_b"
+      ],
+      "skippedItems": [
+        {
+          "id": "tx_batch_income",
+          "displayTitle": "兼职收入",
+          "code": "CATEGORY_KIND_MISMATCH",
+          "message": "收入交易只能选择收入分类"
+        },
+        {
+          "id": "tx_batch_transfer",
+          "displayTitle": "取现",
+          "code": "NOT_APPLICABLE",
+          "message": "转账涉及多个账户，不能批量修改分类"
+        }
+      ],
+      "walletDeltas": [],
+      "canCommit": false
+    },
+    "commitArgs": {
+      "operationId": "op_batch_category",
+      "previewId": "pv_batch_category"
+    },
+    "commit": {
+      "batchOperationId": "op_batch_category",
+      "undoOperationId": "op_batch_category",
+      "action": "change_category",
+      "affectedCount": 2,
+      "skippedCount": 2,
+      "affectedIds": [
+        "tx_batch_expense_a",
+        "tx_batch_expense_b"
+      ],
+      "walletBalances": []
+    },
+    "undoArgs": {
+      "operationId": "op_batch_category_undo",
+      "undoOperationId": "op_batch_category"
+    },
+    "undo": {
+      "undone": true,
+      "action": "change_category",
+      "affectedCount": 2,
+      "affectedIds": [
+        "tx_batch_expense_a",
+        "tx_batch_expense_b"
+      ],
+      "versions": {
+        "tx_batch_expense_a": 3,
+        "tx_batch_expense_b": 3
+      }
+    }
+  },
+  "changeAccount": {
+    "previewArgs": {
+      "action": "change_account",
+      "accountId": "acct_batch_bank2",
+      "transactionIds": [
+        "tx_batch_expense_a",
+        "tx_batch_expense_b",
+        "tx_batch_income"
+      ]
+    },
+    "preview": {
+      "action": "change_account",
+      "totalMatched": 3,
+      "affectedCount": 3,
+      "skippedCount": 0,
+      "affectedIds": [
+        "tx_batch_expense_a",
+        "tx_batch_expense_b",
+        "tx_batch_income"
+      ],
+      "skippedItems": [],
+      "walletDeltas": [
+        {
+          "accountId": "acct_batch_bank",
+          "walletId": "w_batch_bank",
+          "walletName": "示例银行卡",
+          "delta": {
+            "amount": "-50.00",
+            "currency": "CNY"
+          },
+          "beforeBalance": {
+            "amount": "10010.00",
+            "currency": "CNY"
+          },
+          "afterBalance": {
+            "amount": "9960.00",
+            "currency": "CNY"
+          }
+        },
+        {
+          "accountId": "acct_batch_bank2",
+          "walletId": "w_batch_bank2",
+          "walletName": "备选银行卡",
+          "delta": {
+            "amount": "50.00",
+            "currency": "CNY"
+          },
+          "beforeBalance": {
+            "amount": "200.00",
+            "currency": "CNY"
+          },
+          "afterBalance": {
+            "amount": "250.00",
+            "currency": "CNY"
+          }
+        }
+      ],
+      "canCommit": true,
+      "previewId": "pv_batch_account"
+    },
+    "commitArgs": {
+      "operationId": "op_batch_account",
+      "previewId": "pv_batch_account"
+    },
+    "commit": {
+      "batchOperationId": "op_batch_account",
+      "undoOperationId": "op_batch_account",
+      "action": "change_account",
+      "affectedCount": 3,
+      "skippedCount": 0,
+      "affectedIds": [
+        "tx_batch_expense_a",
+        "tx_batch_expense_b",
+        "tx_batch_income"
+      ],
+      "walletBalances": [
+        {
+          "accountId": "acct_batch_bank",
+          "walletId": "w_batch_bank",
+          "walletName": "示例银行卡",
+          "delta": {
+            "amount": "-50.00",
+            "currency": "CNY"
+          },
+          "beforeBalance": {
+            "amount": "10010.00",
+            "currency": "CNY"
+          },
+          "afterBalance": {
+            "amount": "9960.00",
+            "currency": "CNY"
+          }
+        },
+        {
+          "accountId": "acct_batch_bank2",
+          "walletId": "w_batch_bank2",
+          "walletName": "备选银行卡",
+          "delta": {
+            "amount": "50.00",
+            "currency": "CNY"
+          },
+          "beforeBalance": {
+            "amount": "200.00",
+            "currency": "CNY"
+          },
+          "afterBalance": {
+            "amount": "250.00",
+            "currency": "CNY"
+          }
+        }
+      ]
+    },
+    "walletsAfterCommit": {
+      "items": [
+        {
+          "type": "bank",
+          "withdrawable": true,
+          "currency": "CNY",
+          "typeConflict": false,
+          "canReconfigure": false,
+          "canPurge": false,
+          "linkedRecordCount": 1,
+          "deleted": false,
+          "pendingAmount": {
+            "amount": "0.00",
+            "currency": "CNY"
+          },
+          "pendingCount": 0,
+          "unpricedPendingCount": 0,
+          "availableComplete": true,
+          "availableBalance": {
+            "amount": "9960.00",
+            "currency": "CNY"
+          },
+          "id": "w_batch_bank",
+          "name": "示例银行卡",
+          "version": 1,
+          "archived": false,
+          "prepaid": false,
+          "includeInAssets": true,
+          "accountId": "acct_batch_bank",
+          "opening": {
+            "amount": "10000.00",
+            "currency": "CNY"
+          },
+          "openingDate": "2025-01-01",
+          "balance": {
+            "amount": "9960.00",
+            "currency": "CNY"
+          },
+          "cnyBalance": {
+            "amount": "9960.00",
+            "currency": "CNY"
+          },
+          "unpricedPocketCount": 0,
+          "multiCurrency": false,
+          "pockets": [
+            {
+              "currency": "CNY",
+              "currencyName": "人民币",
+              "symbol": "¥",
+              "digits": 2,
+              "opening": {
+                "amount": "10000.00",
+                "currency": "CNY"
+              },
+              "openingDate": "2025-01-01",
+              "balance": {
+                "amount": "9960.00",
+                "currency": "CNY"
+              },
+              "cnyEquivalent": {
+                "amount": "9960.00",
+                "currency": "CNY"
+              },
+              "rate": "1",
+              "rateDate": "2026-12-19",
+              "priced": true,
+              "canRemove": false
+            }
+          ]
+        },
+        {
+          "type": "bank",
+          "withdrawable": true,
+          "currency": "CNY",
+          "typeConflict": false,
+          "canReconfigure": false,
+          "canPurge": false,
+          "linkedRecordCount": 3,
+          "deleted": false,
+          "pendingAmount": {
+            "amount": "0.00",
+            "currency": "CNY"
+          },
+          "pendingCount": 0,
+          "unpricedPendingCount": 0,
+          "availableComplete": true,
+          "availableBalance": {
+            "amount": "250.00",
+            "currency": "CNY"
+          },
+          "id": "w_batch_bank2",
+          "name": "备选银行卡",
+          "version": 1,
+          "archived": false,
+          "prepaid": false,
+          "includeInAssets": true,
+          "accountId": "acct_batch_bank2",
+          "opening": {
+            "amount": "200.00",
+            "currency": "CNY"
+          },
+          "openingDate": "2025-01-01",
+          "balance": {
+            "amount": "250.00",
+            "currency": "CNY"
+          },
+          "cnyBalance": {
+            "amount": "250.00",
+            "currency": "CNY"
+          },
+          "unpricedPocketCount": 0,
+          "multiCurrency": false,
+          "pockets": [
+            {
+              "currency": "CNY",
+              "currencyName": "人民币",
+              "symbol": "¥",
+              "digits": 2,
+              "opening": {
+                "amount": "200.00",
+                "currency": "CNY"
+              },
+              "openingDate": "2025-01-01",
+              "balance": {
+                "amount": "250.00",
+                "currency": "CNY"
+              },
+              "cnyEquivalent": {
+                "amount": "250.00",
+                "currency": "CNY"
+              },
+              "rate": "1",
+              "rateDate": "2026-12-19",
+              "priced": true,
+              "canRemove": false
+            }
+          ]
+        },
+        {
+          "type": "cash",
+          "withdrawable": true,
+          "currency": "CNY",
+          "typeConflict": false,
+          "canReconfigure": false,
+          "canPurge": false,
+          "linkedRecordCount": 1,
+          "deleted": false,
+          "pendingAmount": {
+            "amount": "0.00",
+            "currency": "CNY"
+          },
+          "pendingCount": 0,
+          "unpricedPendingCount": 0,
+          "availableComplete": true,
+          "availableBalance": {
+            "amount": "140.00",
+            "currency": "CNY"
+          },
+          "id": "w_batch_cash",
+          "name": "现金",
+          "version": 1,
+          "archived": false,
+          "prepaid": false,
+          "includeInAssets": true,
+          "accountId": "acct_batch_cash",
+          "opening": {
+            "amount": "100.00",
+            "currency": "CNY"
+          },
+          "openingDate": "2025-01-01",
+          "balance": {
+            "amount": "140.00",
+            "currency": "CNY"
+          },
+          "cnyBalance": {
+            "amount": "140.00",
+            "currency": "CNY"
+          },
+          "unpricedPocketCount": 0,
+          "multiCurrency": false,
+          "pockets": [
+            {
+              "currency": "CNY",
+              "currencyName": "人民币",
+              "symbol": "¥",
+              "digits": 2,
+              "opening": {
+                "amount": "100.00",
+                "currency": "CNY"
+              },
+              "openingDate": "2025-01-01",
+              "balance": {
+                "amount": "140.00",
+                "currency": "CNY"
+              },
+              "cnyEquivalent": {
+                "amount": "140.00",
+                "currency": "CNY"
+              },
+              "rate": "1",
+              "rateDate": "2026-12-19",
+              "priced": true,
+              "canRemove": false
+            }
+          ]
+        }
+      ],
+      "balance": {
+        "amount": "10350.00",
+        "currency": "CNY"
+      },
+      "available": {
+        "amount": "10350.00",
+        "currency": "CNY"
+      },
+      "pendingAmount": {
+        "amount": "0.00",
+        "currency": "CNY"
+      },
+      "pendingCount": 0,
+      "unpricedPendingCount": 0,
+      "availableComplete": true,
+      "prepaid": {
+        "amount": "0.00",
+        "currency": "CNY"
+      }
+    },
+    "undoArgs": {
+      "operationId": "op_batch_account_undo",
+      "undoOperationId": "op_batch_account"
+    },
+    "undo": {
+      "undone": true,
+      "action": "change_account",
+      "affectedCount": 3,
+      "affectedIds": [
+        "tx_batch_expense_a",
+        "tx_batch_expense_b",
+        "tx_batch_income"
+      ],
+      "versions": {
+        "tx_batch_expense_a": 5,
+        "tx_batch_expense_b": 5,
+        "tx_batch_income": 3
+      }
+    },
+    "walletsAfterUndo": {
+      "items": [
+        {
+          "type": "bank",
+          "withdrawable": true,
+          "currency": "CNY",
+          "typeConflict": false,
+          "canReconfigure": false,
+          "canPurge": false,
+          "linkedRecordCount": 4,
+          "deleted": false,
+          "pendingAmount": {
+            "amount": "0.00",
+            "currency": "CNY"
+          },
+          "pendingCount": 0,
+          "unpricedPendingCount": 0,
+          "availableComplete": true,
+          "availableBalance": {
+            "amount": "10010.00",
+            "currency": "CNY"
+          },
+          "id": "w_batch_bank",
+          "name": "示例银行卡",
+          "version": 1,
+          "archived": false,
+          "prepaid": false,
+          "includeInAssets": true,
+          "accountId": "acct_batch_bank",
+          "opening": {
+            "amount": "10000.00",
+            "currency": "CNY"
+          },
+          "openingDate": "2025-01-01",
+          "balance": {
+            "amount": "10010.00",
+            "currency": "CNY"
+          },
+          "cnyBalance": {
+            "amount": "10010.00",
+            "currency": "CNY"
+          },
+          "unpricedPocketCount": 0,
+          "multiCurrency": false,
+          "pockets": [
+            {
+              "currency": "CNY",
+              "currencyName": "人民币",
+              "symbol": "¥",
+              "digits": 2,
+              "opening": {
+                "amount": "10000.00",
+                "currency": "CNY"
+              },
+              "openingDate": "2025-01-01",
+              "balance": {
+                "amount": "10010.00",
+                "currency": "CNY"
+              },
+              "cnyEquivalent": {
+                "amount": "10010.00",
+                "currency": "CNY"
+              },
+              "rate": "1",
+              "rateDate": "2026-12-19",
+              "priced": true,
+              "canRemove": false
+            }
+          ]
+        },
+        {
+          "type": "bank",
+          "withdrawable": true,
+          "currency": "CNY",
+          "typeConflict": false,
+          "canReconfigure": true,
+          "canPurge": true,
+          "linkedRecordCount": 0,
+          "deleted": false,
+          "pendingAmount": {
+            "amount": "0.00",
+            "currency": "CNY"
+          },
+          "pendingCount": 0,
+          "unpricedPendingCount": 0,
+          "availableComplete": true,
+          "availableBalance": {
+            "amount": "200.00",
+            "currency": "CNY"
+          },
+          "id": "w_batch_bank2",
+          "name": "备选银行卡",
+          "version": 1,
+          "archived": false,
+          "prepaid": false,
+          "includeInAssets": true,
+          "accountId": "acct_batch_bank2",
+          "opening": {
+            "amount": "200.00",
+            "currency": "CNY"
+          },
+          "openingDate": "2025-01-01",
+          "balance": {
+            "amount": "200.00",
+            "currency": "CNY"
+          },
+          "cnyBalance": {
+            "amount": "200.00",
+            "currency": "CNY"
+          },
+          "unpricedPocketCount": 0,
+          "multiCurrency": false,
+          "pockets": [
+            {
+              "currency": "CNY",
+              "currencyName": "人民币",
+              "symbol": "¥",
+              "digits": 2,
+              "opening": {
+                "amount": "200.00",
+                "currency": "CNY"
+              },
+              "openingDate": "2025-01-01",
+              "balance": {
+                "amount": "200.00",
+                "currency": "CNY"
+              },
+              "cnyEquivalent": {
+                "amount": "200.00",
+                "currency": "CNY"
+              },
+              "rate": "1",
+              "rateDate": "2026-12-19",
+              "priced": true,
+              "canRemove": false
+            }
+          ]
+        },
+        {
+          "type": "cash",
+          "withdrawable": true,
+          "currency": "CNY",
+          "typeConflict": false,
+          "canReconfigure": false,
+          "canPurge": false,
+          "linkedRecordCount": 1,
+          "deleted": false,
+          "pendingAmount": {
+            "amount": "0.00",
+            "currency": "CNY"
+          },
+          "pendingCount": 0,
+          "unpricedPendingCount": 0,
+          "availableComplete": true,
+          "availableBalance": {
+            "amount": "140.00",
+            "currency": "CNY"
+          },
+          "id": "w_batch_cash",
+          "name": "现金",
+          "version": 1,
+          "archived": false,
+          "prepaid": false,
+          "includeInAssets": true,
+          "accountId": "acct_batch_cash",
+          "opening": {
+            "amount": "100.00",
+            "currency": "CNY"
+          },
+          "openingDate": "2025-01-01",
+          "balance": {
+            "amount": "140.00",
+            "currency": "CNY"
+          },
+          "cnyBalance": {
+            "amount": "140.00",
+            "currency": "CNY"
+          },
+          "unpricedPocketCount": 0,
+          "multiCurrency": false,
+          "pockets": [
+            {
+              "currency": "CNY",
+              "currencyName": "人民币",
+              "symbol": "¥",
+              "digits": 2,
+              "opening": {
+                "amount": "100.00",
+                "currency": "CNY"
+              },
+              "openingDate": "2025-01-01",
+              "balance": {
+                "amount": "140.00",
+                "currency": "CNY"
+              },
+              "cnyEquivalent": {
+                "amount": "140.00",
+                "currency": "CNY"
+              },
+              "rate": "1",
+              "rateDate": "2026-12-19",
+              "priced": true,
+              "canRemove": false
+            }
+          ]
+        }
+      ],
+      "balance": {
+        "amount": "10350.00",
+        "currency": "CNY"
+      },
+      "available": {
+        "amount": "10350.00",
+        "currency": "CNY"
+      },
+      "pendingAmount": {
+        "amount": "0.00",
+        "currency": "CNY"
+      },
+      "pendingCount": 0,
+      "unpricedPendingCount": 0,
+      "availableComplete": true,
+      "prepaid": {
+        "amount": "0.00",
+        "currency": "CNY"
+      }
+    }
+  }
+}

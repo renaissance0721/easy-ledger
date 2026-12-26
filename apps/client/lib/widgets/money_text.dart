@@ -5,6 +5,8 @@ import '../utils/formatters.dart';
 class MoneyText extends StatelessWidget {
   final String amount;
   final String currency;
+  final int? digits;
+  final String? customSymbol;
   final TextStyle? style;
   final bool showPlus;
   final bool showSymbol;
@@ -16,6 +18,8 @@ class MoneyText extends StatelessWidget {
     this.amount, {
     super.key,
     this.currency = 'CNY',
+    this.digits,
+    this.customSymbol,
     this.style,
     this.showPlus = false,
     this.showSymbol = true,
@@ -29,6 +33,8 @@ class MoneyText extends StatelessWidget {
     final formatted = LedgerFormat.money(
       amount,
       currency: currency,
+      digits: digits ?? LedgerFormat.defaultDigits(currency),
+      customSymbol: customSymbol,
       showPlus: showPlus,
       showSymbol: showSymbol,
     );

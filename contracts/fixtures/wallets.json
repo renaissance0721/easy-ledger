@@ -4,6 +4,22 @@
       "type": "bank",
       "withdrawable": true,
       "currency": "CNY",
+      "typeConflict": false,
+      "canReconfigure": true,
+      "canPurge": true,
+      "linkedRecordCount": 0,
+      "deleted": false,
+      "pendingAmount": {
+        "amount": "0.00",
+        "currency": "CNY"
+      },
+      "pendingCount": 0,
+      "unpricedPendingCount": 0,
+      "availableComplete": true,
+      "availableBalance": {
+        "amount": "1000.00",
+        "currency": "CNY"
+      },
       "id": "w_bank",
       "name": "示例银行卡",
       "version": 1,
@@ -19,12 +35,59 @@
       "balance": {
         "amount": "1000.00",
         "currency": "CNY"
-      }
+      },
+      "cnyBalance": {
+        "amount": "1000.00",
+        "currency": "CNY"
+      },
+      "unpricedPocketCount": 0,
+      "multiCurrency": false,
+      "pockets": [
+        {
+          "currency": "CNY",
+          "currencyName": "人民币",
+          "symbol": "¥",
+          "digits": 2,
+          "opening": {
+            "amount": "1000.00",
+            "currency": "CNY"
+          },
+          "openingDate": "2026-12-19",
+          "balance": {
+            "amount": "1000.00",
+            "currency": "CNY"
+          },
+          "cnyEquivalent": {
+            "amount": "1000.00",
+            "currency": "CNY"
+          },
+          "rate": "1",
+          "rateDate": "2026-12-19",
+          "priced": true,
+          "canRemove": false
+        }
+      ]
     },
     {
       "type": "merchant",
       "withdrawable": false,
       "currency": "CNY",
+      "typeConflict": false,
+      "canReconfigure": true,
+      "canPurge": true,
+      "linkedRecordCount": 0,
+      "deleted": false,
+      "pendingAmount": {
+        "amount": "0.00",
+        "currency": "CNY"
+      },
+      "pendingCount": 0,
+      "unpricedPendingCount": 0,
+      "availableComplete": true,
+      "availableBalance": {
+        "amount": "0.00",
+        "currency": "CNY"
+      },
       "id": "w_shop",
       "name": "示例商家",
       "version": 1,
@@ -40,13 +103,55 @@
       "balance": {
         "amount": "0.00",
         "currency": "CNY"
-      }
+      },
+      "cnyBalance": {
+        "amount": "0.00",
+        "currency": "CNY"
+      },
+      "unpricedPocketCount": 0,
+      "multiCurrency": false,
+      "pockets": [
+        {
+          "currency": "CNY",
+          "currencyName": "人民币",
+          "symbol": "¥",
+          "digits": 2,
+          "opening": {
+            "amount": "0.00",
+            "currency": "CNY"
+          },
+          "openingDate": "2026-12-19",
+          "balance": {
+            "amount": "0.00",
+            "currency": "CNY"
+          },
+          "cnyEquivalent": {
+            "amount": "0.00",
+            "currency": "CNY"
+          },
+          "rate": "1",
+          "rateDate": "2026-12-19",
+          "priced": true,
+          "canRemove": false
+        }
+      ]
     }
   ],
+  "balance": {
+    "amount": "1000.00",
+    "currency": "CNY"
+  },
   "available": {
     "amount": "1000.00",
     "currency": "CNY"
   },
+  "pendingAmount": {
+    "amount": "0.00",
+    "currency": "CNY"
+  },
+  "pendingCount": 0,
+  "unpricedPendingCount": 0,
+  "availableComplete": true,
   "prepaid": {
     "amount": "0.00",
     "currency": "CNY"

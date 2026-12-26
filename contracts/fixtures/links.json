@@ -1,0 +1,675 @@
+{
+  "beforeLink": {
+    "summaries": {
+      "trip": {
+        "currency": "CNY",
+        "expense": "5300.00",
+        "income": "0.00",
+        "net": "-5300.00",
+        "transactionCount": 2,
+        "recordedDays": 1,
+        "view": "cash",
+        "startDate": "2026-12-01",
+        "endDateExclusive": "2027-01-01",
+        "asOfDate": "2026-12-19",
+        "elapsedDays": 19,
+        "dailyAvgExpense": "278.95",
+        "dailyAvgIncome": "0.00",
+        "unconvertedCount": 0
+      },
+      "daily": {
+        "currency": "CNY",
+        "expense": "0.00",
+        "income": "0.00",
+        "net": "0.00",
+        "transactionCount": 0,
+        "recordedDays": 0,
+        "view": "cash",
+        "startDate": "2026-12-01",
+        "endDateExclusive": "2027-01-01",
+        "asOfDate": "2026-12-19",
+        "elapsedDays": 19,
+        "dailyAvgExpense": "0.00",
+        "dailyAvgIncome": "0.00",
+        "unconvertedCount": 0
+      },
+      "all": {
+        "currency": "CNY",
+        "expense": "5300.00",
+        "income": "0.00",
+        "net": "-5300.00",
+        "transactionCount": 2,
+        "recordedDays": 1,
+        "view": "cash",
+        "startDate": "2026-12-01",
+        "endDateExclusive": "2027-01-01",
+        "asOfDate": "2026-12-19",
+        "elapsedDays": 19,
+        "dailyAvgExpense": "278.95",
+        "dailyAvgIncome": "0.00",
+        "unconvertedCount": 0
+      }
+    },
+    "wallets": {
+      "items": [
+        {
+          "type": "bank",
+          "withdrawable": true,
+          "currency": "CNY",
+          "typeConflict": false,
+          "canReconfigure": false,
+          "canPurge": false,
+          "linkedRecordCount": 2,
+          "deleted": false,
+          "pendingAmount": {
+            "amount": "0.00",
+            "currency": "CNY"
+          },
+          "pendingCount": 0,
+          "unpricedPendingCount": 0,
+          "availableComplete": true,
+          "availableBalance": {
+            "amount": "4700.00",
+            "currency": "CNY"
+          },
+          "id": "w_link_bank",
+          "name": "示例银行卡",
+          "version": 1,
+          "archived": false,
+          "prepaid": false,
+          "includeInAssets": true,
+          "accountId": "acct_link_bank",
+          "opening": {
+            "amount": "10000.00",
+            "currency": "CNY"
+          },
+          "openingDate": "2025-01-01",
+          "balance": {
+            "amount": "4700.00",
+            "currency": "CNY"
+          },
+          "cnyBalance": {
+            "amount": "4700.00",
+            "currency": "CNY"
+          },
+          "unpricedPocketCount": 0,
+          "multiCurrency": false,
+          "pockets": [
+            {
+              "currency": "CNY",
+              "currencyName": "人民币",
+              "symbol": "¥",
+              "digits": 2,
+              "opening": {
+                "amount": "10000.00",
+                "currency": "CNY"
+              },
+              "openingDate": "2025-01-01",
+              "balance": {
+                "amount": "4700.00",
+                "currency": "CNY"
+              },
+              "cnyEquivalent": {
+                "amount": "4700.00",
+                "currency": "CNY"
+              },
+              "rate": "1",
+              "rateDate": "2026-12-19",
+              "priced": true,
+              "canRemove": false
+            }
+          ]
+        }
+      ],
+      "balance": {
+        "amount": "4700.00",
+        "currency": "CNY"
+      },
+      "available": {
+        "amount": "4700.00",
+        "currency": "CNY"
+      },
+      "pendingAmount": {
+        "amount": "0.00",
+        "currency": "CNY"
+      },
+      "pendingCount": 0,
+      "unpricedPendingCount": 0,
+      "availableComplete": true,
+      "prepaid": {
+        "amount": "0.00",
+        "currency": "CNY"
+      }
+    }
+  },
+  "setLinkedLedgers": {
+    "args": {
+      "operationId": "op_link_set_flight",
+      "id": "tx_link_flight",
+      "expectedVersion": 1,
+      "linkedLedgerIds": [
+        "ledger_daily"
+      ]
+    },
+    "result": {
+      "id": "tx_link_flight",
+      "version": 2,
+      "type": "expense",
+      "draft": {
+        "type": "expense",
+        "occurredAt": "2026-12-19T09:00:00+08:00",
+        "ledgerId": "ledger_link_trip",
+        "fromAccountId": "acct_link_bank",
+        "categoryId": "cat_travel",
+        "note": "机票",
+        "paid": {
+          "currency": "CNY",
+          "amount": "3500"
+        }
+      },
+      "displayTitle": "机票",
+      "status": "posted",
+      "syncState": "local_only",
+      "businessDate": "2026-12-19",
+      "modifiedAt": "2026-12-19T04:00:00.000Z",
+      "principal": {
+        "amount": "3500.00",
+        "currency": "CNY"
+      },
+      "feeAmount": {
+        "amount": "0.00",
+        "currency": "CNY"
+      },
+      "accountChanges": [
+        {
+          "accountId": "acct_link_bank",
+          "delta": {
+            "amount": "-3500.00",
+            "currency": "CNY"
+          }
+        }
+      ],
+      "pocketChanges": [],
+      "affectedAccountIds": [
+        "acct_link_bank"
+      ],
+      "ledgerId": "ledger_link_trip",
+      "linkedLedgerIds": [
+        "ledger_daily"
+      ],
+      "affectedLedgerIds": [
+        "ledger_link_trip",
+        "ledger_daily"
+      ],
+      "reportImpact": {
+        "cash": {
+          "expenseDelta": {
+            "amount": "3500.00",
+            "currency": "CNY"
+          },
+          "incomeDelta": {
+            "amount": "0.00",
+            "currency": "CNY"
+          }
+        },
+        "consumption": {
+          "expenseDelta": {
+            "amount": "3500.00",
+            "currency": "CNY"
+          },
+          "incomeDelta": {
+            "amount": "0.00",
+            "currency": "CNY"
+          }
+        }
+      },
+      "allowedActions": [
+        "edit",
+        "delete",
+        "refund"
+      ],
+      "undoOperationId": "op_link_set_flight"
+    }
+  },
+  "afterLink": {
+    "summaries": {
+      "trip": {
+        "currency": "CNY",
+        "expense": "5300.00",
+        "income": "0.00",
+        "net": "-5300.00",
+        "transactionCount": 2,
+        "recordedDays": 1,
+        "view": "cash",
+        "startDate": "2026-12-01",
+        "endDateExclusive": "2027-01-01",
+        "asOfDate": "2026-12-19",
+        "elapsedDays": 19,
+        "dailyAvgExpense": "278.95",
+        "dailyAvgIncome": "0.00",
+        "unconvertedCount": 0
+      },
+      "daily": {
+        "currency": "CNY",
+        "expense": "3500.00",
+        "income": "0.00",
+        "net": "-3500.00",
+        "transactionCount": 1,
+        "recordedDays": 1,
+        "view": "cash",
+        "startDate": "2026-12-01",
+        "endDateExclusive": "2027-01-01",
+        "asOfDate": "2026-12-19",
+        "elapsedDays": 19,
+        "dailyAvgExpense": "184.21",
+        "dailyAvgIncome": "0.00",
+        "unconvertedCount": 0
+      },
+      "all": {
+        "currency": "CNY",
+        "expense": "5300.00",
+        "income": "0.00",
+        "net": "-5300.00",
+        "transactionCount": 2,
+        "recordedDays": 1,
+        "view": "cash",
+        "startDate": "2026-12-01",
+        "endDateExclusive": "2027-01-01",
+        "asOfDate": "2026-12-19",
+        "elapsedDays": 19,
+        "dailyAvgExpense": "278.95",
+        "dailyAvgIncome": "0.00",
+        "unconvertedCount": 0
+      }
+    },
+    "wallets": {
+      "items": [
+        {
+          "type": "bank",
+          "withdrawable": true,
+          "currency": "CNY",
+          "typeConflict": false,
+          "canReconfigure": false,
+          "canPurge": false,
+          "linkedRecordCount": 2,
+          "deleted": false,
+          "pendingAmount": {
+            "amount": "0.00",
+            "currency": "CNY"
+          },
+          "pendingCount": 0,
+          "unpricedPendingCount": 0,
+          "availableComplete": true,
+          "availableBalance": {
+            "amount": "4700.00",
+            "currency": "CNY"
+          },
+          "id": "w_link_bank",
+          "name": "示例银行卡",
+          "version": 1,
+          "archived": false,
+          "prepaid": false,
+          "includeInAssets": true,
+          "accountId": "acct_link_bank",
+          "opening": {
+            "amount": "10000.00",
+            "currency": "CNY"
+          },
+          "openingDate": "2025-01-01",
+          "balance": {
+            "amount": "4700.00",
+            "currency": "CNY"
+          },
+          "cnyBalance": {
+            "amount": "4700.00",
+            "currency": "CNY"
+          },
+          "unpricedPocketCount": 0,
+          "multiCurrency": false,
+          "pockets": [
+            {
+              "currency": "CNY",
+              "currencyName": "人民币",
+              "symbol": "¥",
+              "digits": 2,
+              "opening": {
+                "amount": "10000.00",
+                "currency": "CNY"
+              },
+              "openingDate": "2025-01-01",
+              "balance": {
+                "amount": "4700.00",
+                "currency": "CNY"
+              },
+              "cnyEquivalent": {
+                "amount": "4700.00",
+                "currency": "CNY"
+              },
+              "rate": "1",
+              "rateDate": "2026-12-19",
+              "priced": true,
+              "canRemove": false
+            }
+          ]
+        }
+      ],
+      "balance": {
+        "amount": "4700.00",
+        "currency": "CNY"
+      },
+      "available": {
+        "amount": "4700.00",
+        "currency": "CNY"
+      },
+      "pendingAmount": {
+        "amount": "0.00",
+        "currency": "CNY"
+      },
+      "pendingCount": 0,
+      "unpricedPendingCount": 0,
+      "availableComplete": true,
+      "prepaid": {
+        "amount": "0.00",
+        "currency": "CNY"
+      }
+    }
+  },
+  "refund": {
+    "previewArgs": {
+      "originalId": "tx_link_flight",
+      "occurredAt": "2026-12-19T12:00:00+08:00",
+      "principal": {
+        "currency": "CNY",
+        "amount": "500"
+      }
+    },
+    "preview": {
+      "canCommit": true,
+      "warnings": [],
+      "draft": {
+        "type": "refund",
+        "occurredAt": "2026-12-19T12:00:00+08:00",
+        "principal": {
+          "currency": "CNY",
+          "amount": "500"
+        },
+        "originalId": "tx_link_flight",
+        "ledgerId": "ledger_link_trip",
+        "toAccountId": "acct_link_bank",
+        "received": {
+          "amount": "500.00",
+          "currency": "CNY"
+        },
+        "categoryId": "cat_travel"
+      },
+      "principal": {
+        "amount": "500.00",
+        "currency": "CNY"
+      },
+      "feeAmount": {
+        "amount": "0.00",
+        "currency": "CNY"
+      },
+      "linkedLedgerIds": [
+        "ledger_daily"
+      ],
+      "received": {
+        "amount": "500.00",
+        "currency": "CNY"
+      },
+      "accountChanges": [
+        {
+          "accountId": "acct_link_bank",
+          "delta": {
+            "amount": "500.00",
+            "currency": "CNY"
+          }
+        }
+      ],
+      "reportImpact": {
+        "cash": {
+          "expenseDelta": {
+            "amount": "-500.00",
+            "currency": "CNY"
+          },
+          "incomeDelta": {
+            "amount": "0.00",
+            "currency": "CNY"
+          }
+        },
+        "consumption": {
+          "expenseDelta": {
+            "amount": "-500.00",
+            "currency": "CNY"
+          },
+          "incomeDelta": {
+            "amount": "0.00",
+            "currency": "CNY"
+          }
+        }
+      },
+      "previewId": "pv_link_refund"
+    },
+    "commitArgs": {
+      "operationId": "op_link_refund",
+      "previewId": "pv_link_refund"
+    },
+    "commit": {
+      "id": "tx_link_refund",
+      "version": 1,
+      "type": "refund",
+      "draft": {
+        "type": "refund",
+        "occurredAt": "2026-12-19T12:00:00+08:00",
+        "principal": {
+          "currency": "CNY",
+          "amount": "500"
+        },
+        "originalId": "tx_link_flight",
+        "ledgerId": "ledger_link_trip",
+        "toAccountId": "acct_link_bank",
+        "received": {
+          "amount": "500.00",
+          "currency": "CNY"
+        },
+        "categoryId": "cat_travel"
+      },
+      "displayTitle": "交通",
+      "status": "posted",
+      "syncState": "local_only",
+      "businessDate": "2026-12-19",
+      "modifiedAt": "2026-12-19T04:00:00.000Z",
+      "principal": {
+        "amount": "500.00",
+        "currency": "CNY"
+      },
+      "feeAmount": {
+        "amount": "0.00",
+        "currency": "CNY"
+      },
+      "accountChanges": [
+        {
+          "accountId": "acct_link_bank",
+          "delta": {
+            "amount": "500.00",
+            "currency": "CNY"
+          }
+        }
+      ],
+      "pocketChanges": [],
+      "affectedAccountIds": [
+        "acct_link_bank"
+      ],
+      "ledgerId": "ledger_link_trip",
+      "linkedLedgerIds": [
+        "ledger_daily"
+      ],
+      "affectedLedgerIds": [
+        "ledger_link_trip",
+        "ledger_daily"
+      ],
+      "reportImpact": {
+        "cash": {
+          "expenseDelta": {
+            "amount": "-500.00",
+            "currency": "CNY"
+          },
+          "incomeDelta": {
+            "amount": "0.00",
+            "currency": "CNY"
+          }
+        },
+        "consumption": {
+          "expenseDelta": {
+            "amount": "-500.00",
+            "currency": "CNY"
+          },
+          "incomeDelta": {
+            "amount": "0.00",
+            "currency": "CNY"
+          }
+        }
+      },
+      "allowedActions": [
+        "delete"
+      ],
+      "undoOperationId": "op_link_refund"
+    },
+    "after": {
+      "trip": {
+        "currency": "CNY",
+        "expense": "4800.00",
+        "income": "0.00",
+        "net": "-4800.00",
+        "transactionCount": 3,
+        "recordedDays": 1,
+        "view": "cash",
+        "startDate": "2026-12-01",
+        "endDateExclusive": "2027-01-01",
+        "asOfDate": "2026-12-19",
+        "elapsedDays": 19,
+        "dailyAvgExpense": "252.63",
+        "dailyAvgIncome": "0.00",
+        "unconvertedCount": 0
+      },
+      "daily": {
+        "currency": "CNY",
+        "expense": "3000.00",
+        "income": "0.00",
+        "net": "-3000.00",
+        "transactionCount": 2,
+        "recordedDays": 1,
+        "view": "cash",
+        "startDate": "2026-12-01",
+        "endDateExclusive": "2027-01-01",
+        "asOfDate": "2026-12-19",
+        "elapsedDays": 19,
+        "dailyAvgExpense": "157.89",
+        "dailyAvgIncome": "0.00",
+        "unconvertedCount": 0
+      },
+      "all": {
+        "currency": "CNY",
+        "expense": "4800.00",
+        "income": "0.00",
+        "net": "-4800.00",
+        "transactionCount": 3,
+        "recordedDays": 1,
+        "view": "cash",
+        "startDate": "2026-12-01",
+        "endDateExclusive": "2027-01-01",
+        "asOfDate": "2026-12-19",
+        "elapsedDays": 19,
+        "dailyAvgExpense": "252.63",
+        "dailyAvgIncome": "0.00",
+        "unconvertedCount": 0
+      }
+    }
+  },
+  "setLinkAll": {
+    "args": {
+      "operationId": "op_link_extra",
+      "sourceLedgerId": "ledger_link_trip",
+      "targetLedgerId": "ledger_link_extra",
+      "linked": true
+    },
+    "result": {
+      "sourceLedgerId": "ledger_link_trip",
+      "targetLedgerId": "ledger_link_extra",
+      "linked": true,
+      "affectedCount": 3,
+      "affectedIds": [
+        "tx_link_flight",
+        "tx_link_hotel",
+        "tx_link_refund"
+      ],
+      "undoOperationId": "op_link_extra"
+    },
+    "after": {
+      "trip": {
+        "currency": "CNY",
+        "expense": "4800.00",
+        "income": "0.00",
+        "net": "-4800.00",
+        "transactionCount": 3,
+        "recordedDays": 1,
+        "view": "cash",
+        "startDate": "2026-12-01",
+        "endDateExclusive": "2027-01-01",
+        "asOfDate": "2026-12-19",
+        "elapsedDays": 19,
+        "dailyAvgExpense": "252.63",
+        "dailyAvgIncome": "0.00",
+        "unconvertedCount": 0
+      },
+      "daily": {
+        "currency": "CNY",
+        "expense": "3000.00",
+        "income": "0.00",
+        "net": "-3000.00",
+        "transactionCount": 2,
+        "recordedDays": 1,
+        "view": "cash",
+        "startDate": "2026-12-01",
+        "endDateExclusive": "2027-01-01",
+        "asOfDate": "2026-12-19",
+        "elapsedDays": 19,
+        "dailyAvgExpense": "157.89",
+        "dailyAvgIncome": "0.00",
+        "unconvertedCount": 0
+      },
+      "all": {
+        "currency": "CNY",
+        "expense": "4800.00",
+        "income": "0.00",
+        "net": "-4800.00",
+        "transactionCount": 3,
+        "recordedDays": 1,
+        "view": "cash",
+        "startDate": "2026-12-01",
+        "endDateExclusive": "2027-01-01",
+        "asOfDate": "2026-12-19",
+        "elapsedDays": 19,
+        "dailyAvgExpense": "252.63",
+        "dailyAvgIncome": "0.00",
+        "unconvertedCount": 0
+      }
+    },
+    "undoArgs": {
+      "operationId": "op_link_extra_undo",
+      "undoOperationId": "op_link_extra"
+    },
+    "undo": {
+      "undone": true,
+      "sourceLedgerId": "ledger_link_trip",
+      "targetLedgerId": "ledger_link_extra",
+      "linked": true,
+      "affectedCount": 3,
+      "affectedIds": [
+        "tx_link_flight",
+        "tx_link_hotel",
+        "tx_link_refund"
+      ]
+    }
+  }
+}

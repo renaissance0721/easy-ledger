@@ -1,0 +1,136 @@
+{
+  "createLocal": {
+    "path": "example.elb",
+    "manifest": {
+      "format": "easy-ledger-snapshot",
+      "version": 1,
+      "dbVersion": 8,
+      "appVersion": "0.4.0-dev.1",
+      "exportedAt": "2026-12-19T04:00:00.000Z",
+      "encrypted": false,
+      "sha256": "<snapshot-sha256>",
+      "counts": {
+        "currencies": 6,
+        "rates": 0,
+        "ledgers": 1,
+        "wallets": 1,
+        "accounts": 1,
+        "wallet_pockets": 0,
+        "payment_channels": 0,
+        "payment_channel_wallets": 0,
+        "categories": 8,
+        "templates": 0,
+        "transactions": 0,
+        "wallet_entries": 0,
+        "wallet_pocket_entries": 0,
+        "report_items": 0,
+        "pending": 0,
+        "schedules": 2,
+        "subscriptions": 1,
+        "schedule_occurrences": 2,
+        "csv_imports": 0,
+        "transaction_ledgers": 0,
+        "operations": 4
+      },
+      "balances": {
+        "acct_bank": "1000.00"
+      }
+    },
+    "sha256": "<file-sha256>"
+  },
+  "inspect": {
+    "previewId": "inspect_example",
+    "manifest": {
+      "format": "easy-ledger-snapshot",
+      "version": 1,
+      "dbVersion": 8,
+      "appVersion": "0.4.0-dev.1",
+      "exportedAt": "2026-12-19T04:00:00.000Z",
+      "encrypted": false,
+      "sha256": "<snapshot-sha256>",
+      "counts": {
+        "currencies": 6,
+        "rates": 0,
+        "ledgers": 1,
+        "wallets": 1,
+        "accounts": 1,
+        "wallet_pockets": 0,
+        "payment_channels": 0,
+        "payment_channel_wallets": 0,
+        "categories": 8,
+        "templates": 0,
+        "transactions": 0,
+        "wallet_entries": 0,
+        "wallet_pocket_entries": 0,
+        "report_items": 0,
+        "pending": 0,
+        "schedules": 2,
+        "subscriptions": 1,
+        "schedule_occurrences": 2,
+        "csv_imports": 0,
+        "transaction_ledgers": 0,
+        "operations": 4
+      },
+      "balances": {
+        "acct_bank": "1000.00"
+      }
+    },
+    "backup": {
+      "counts": {
+        "currencies": 6,
+        "rates": 0,
+        "ledgers": 1,
+        "wallets": 1,
+        "accounts": 1,
+        "wallet_pockets": 0,
+        "payment_channels": 0,
+        "payment_channel_wallets": 0,
+        "categories": 8,
+        "templates": 0,
+        "transactions": 0,
+        "wallet_entries": 0,
+        "wallet_pocket_entries": 0,
+        "report_items": 0,
+        "pending": 0,
+        "schedules": 2,
+        "subscriptions": 1,
+        "schedule_occurrences": 2,
+        "csv_imports": 0,
+        "transaction_ledgers": 0,
+        "operations": 4
+      },
+      "balances": {
+        "acct_bank": "1000.00"
+      }
+    },
+    "current": {
+      "counts": {
+        "currencies": 6,
+        "rates": 0,
+        "ledgers": 1,
+        "wallets": 1,
+        "accounts": 1,
+        "wallet_pockets": 0,
+        "payment_channels": 0,
+        "payment_channel_wallets": 0,
+        "categories": 8,
+        "templates": 0,
+        "transactions": 0,
+        "wallet_entries": 0,
+        "wallet_pocket_entries": 0,
+        "report_items": 0,
+        "pending": 0,
+        "schedules": 2,
+        "subscriptions": 1,
+        "schedule_occurrences": 2,
+        "csv_imports": 0,
+        "transaction_ledgers": 0,
+        "operations": 4
+      },
+      "balances": {
+        "acct_bank": "1000.00"
+      }
+    },
+    "sha256": "<file-sha256>"
+  }
+}

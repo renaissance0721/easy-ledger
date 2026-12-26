@@ -31,9 +31,9 @@ android {
 
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // scripts/release.ps1 signs the aligned APK outside Gradle.
+            // Never expose the release key to build plugins or fall back to debug.
+            signingConfig = null
         }
     }
 }

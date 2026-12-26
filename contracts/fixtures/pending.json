@@ -1,0 +1,613 @@
+{
+  "create": {
+    "method": "pending.create",
+    "args": {
+      "operationId": "op_hold",
+      "fromAccountId": "acct_bank",
+      "categoryId": "cat_service",
+      "orderedAt": "2026-12-19T09:00:00+08:00",
+      "note": "Steam 游戏",
+      "originalMoney": {
+        "currency": "USD",
+        "amount": "10.00"
+      },
+      "rate": "7.12"
+    },
+    "result": {
+      "orderedAt": "2026-12-19T09:00:00+08:00",
+      "categoryId": "cat_service",
+      "fromAccountId": "acct_bank",
+      "ledgerId": "ledger_daily",
+      "note": "Steam 游戏",
+      "originalMoney": {
+        "currency": "USD",
+        "amount": "10.00"
+      },
+      "quote": {
+        "code": "USD",
+        "date": "2026-12-19",
+        "source": "manual",
+        "rate": "7.12"
+      },
+      "estimatedPaid": {
+        "amount": "71.20",
+        "currency": "CNY"
+      },
+      "id": "tx_steam",
+      "version": 1,
+      "status": "pending",
+      "displayTitle": "Steam 游戏",
+      "modifiedAt": "2026-12-19T04:00:00.000Z",
+      "allowedActions": [
+        "update",
+        "cancel",
+        "settle",
+        "refreshRate"
+      ]
+    }
+  },
+  "beforeSettlement": {
+    "items": [
+      {
+        "type": "bank",
+        "withdrawable": true,
+        "currency": "CNY",
+        "typeConflict": false,
+        "canReconfigure": false,
+        "canPurge": false,
+        "linkedRecordCount": 2,
+        "deleted": false,
+        "pendingAmount": {
+          "amount": "71.20",
+          "currency": "CNY"
+        },
+        "pendingCount": 1,
+        "unpricedPendingCount": 0,
+        "availableComplete": true,
+        "availableBalance": {
+          "amount": "908.80",
+          "currency": "CNY"
+        },
+        "id": "w_bank",
+        "name": "示例银行卡",
+        "version": 1,
+        "archived": false,
+        "prepaid": false,
+        "includeInAssets": true,
+        "accountId": "acct_bank",
+        "opening": {
+          "amount": "1000.00",
+          "currency": "CNY"
+        },
+        "openingDate": "2026-12-19",
+        "balance": {
+          "amount": "980.00",
+          "currency": "CNY"
+        },
+        "cnyBalance": {
+          "amount": "980.00",
+          "currency": "CNY"
+        },
+        "unpricedPocketCount": 0,
+        "multiCurrency": false,
+        "pockets": [
+          {
+            "currency": "CNY",
+            "currencyName": "人民币",
+            "symbol": "¥",
+            "digits": 2,
+            "opening": {
+              "amount": "1000.00",
+              "currency": "CNY"
+            },
+            "openingDate": "2026-12-19",
+            "balance": {
+              "amount": "980.00",
+              "currency": "CNY"
+            },
+            "cnyEquivalent": {
+              "amount": "980.00",
+              "currency": "CNY"
+            },
+            "rate": "1",
+            "rateDate": "2026-12-19",
+            "priced": true,
+            "canRemove": false
+          }
+        ]
+      },
+      {
+        "type": "merchant",
+        "withdrawable": false,
+        "currency": "CNY",
+        "typeConflict": false,
+        "canReconfigure": false,
+        "canPurge": false,
+        "linkedRecordCount": 3,
+        "deleted": false,
+        "pendingAmount": {
+          "amount": "0.00",
+          "currency": "CNY"
+        },
+        "pendingCount": 0,
+        "unpricedPendingCount": 0,
+        "availableComplete": true,
+        "availableBalance": {
+          "amount": "14.00",
+          "currency": "CNY"
+        },
+        "id": "w_shop",
+        "name": "示例商家",
+        "version": 1,
+        "archived": false,
+        "prepaid": true,
+        "includeInAssets": false,
+        "accountId": "acct_shop",
+        "opening": {
+          "amount": "0.00",
+          "currency": "CNY"
+        },
+        "openingDate": "2026-12-19",
+        "balance": {
+          "amount": "14.00",
+          "currency": "CNY"
+        },
+        "cnyBalance": {
+          "amount": "14.00",
+          "currency": "CNY"
+        },
+        "unpricedPocketCount": 0,
+        "multiCurrency": false,
+        "pockets": [
+          {
+            "currency": "CNY",
+            "currencyName": "人民币",
+            "symbol": "¥",
+            "digits": 2,
+            "opening": {
+              "amount": "0.00",
+              "currency": "CNY"
+            },
+            "openingDate": "2026-12-19",
+            "balance": {
+              "amount": "14.00",
+              "currency": "CNY"
+            },
+            "cnyEquivalent": {
+              "amount": "14.00",
+              "currency": "CNY"
+            },
+            "rate": "1",
+            "rateDate": "2026-12-19",
+            "priced": true,
+            "canRemove": false
+          }
+        ]
+      }
+    ],
+    "balance": {
+      "amount": "980.00",
+      "currency": "CNY"
+    },
+    "available": {
+      "amount": "908.80",
+      "currency": "CNY"
+    },
+    "pendingAmount": {
+      "amount": "71.20",
+      "currency": "CNY"
+    },
+    "pendingCount": 1,
+    "unpricedPendingCount": 0,
+    "availableComplete": true,
+    "prepaid": {
+      "amount": "14.00",
+      "currency": "CNY"
+    }
+  },
+  "preview": {
+    "method": "pending.previewSettlement",
+    "args": {
+      "id": "tx_steam",
+      "expectedVersion": 1,
+      "paid": {
+        "currency": "CNY",
+        "amount": "67.00"
+      },
+      "settledAt": "2026-12-19T14:00:00+08:00"
+    },
+    "result": {
+      "canCommit": true,
+      "warnings": [],
+      "draft": {
+        "type": "expense",
+        "occurredAt": "2026-12-19T14:00:00+08:00",
+        "ledgerId": "ledger_daily",
+        "fromAccountId": "acct_bank",
+        "categoryId": "cat_service",
+        "note": "Steam 游戏",
+        "paid": {
+          "amount": "67.00",
+          "currency": "CNY"
+        },
+        "originalMoney": {
+          "currency": "USD",
+          "amount": "10.00"
+        },
+        "fx": {
+          "source": "actual",
+          "rate": "6.7"
+        }
+      },
+      "principal": {
+        "amount": "67.00",
+        "currency": "CNY"
+      },
+      "feeAmount": {
+        "amount": "0.00",
+        "currency": "CNY"
+      },
+      "linkedLedgerIds": [],
+      "paid": {
+        "amount": "67.00",
+        "currency": "CNY"
+      },
+      "accountChanges": [
+        {
+          "accountId": "acct_bank",
+          "delta": {
+            "amount": "-67.00",
+            "currency": "CNY"
+          }
+        }
+      ],
+      "reportImpact": {
+        "cash": {
+          "expenseDelta": {
+            "amount": "67.00",
+            "currency": "CNY"
+          },
+          "incomeDelta": {
+            "amount": "0.00",
+            "currency": "CNY"
+          }
+        },
+        "consumption": {
+          "expenseDelta": {
+            "amount": "67.00",
+            "currency": "CNY"
+          },
+          "incomeDelta": {
+            "amount": "0.00",
+            "currency": "CNY"
+          }
+        }
+      },
+      "pendingId": "tx_steam",
+      "estimatedPaid": {
+        "amount": "71.20",
+        "currency": "CNY"
+      },
+      "difference": {
+        "amount": "-4.20",
+        "currency": "CNY"
+      },
+      "previewId": "pv_settle"
+    }
+  },
+  "settle": {
+    "method": "pending.settle",
+    "args": {
+      "id": "tx_steam",
+      "expectedVersion": 1,
+      "previewId": "pv_settle",
+      "operationId": "op_settle"
+    },
+    "result": {
+      "id": "tx_steam",
+      "version": 1,
+      "type": "expense",
+      "draft": {
+        "type": "expense",
+        "occurredAt": "2026-12-19T14:00:00+08:00",
+        "ledgerId": "ledger_daily",
+        "fromAccountId": "acct_bank",
+        "categoryId": "cat_service",
+        "note": "Steam 游戏",
+        "paid": {
+          "amount": "67.00",
+          "currency": "CNY"
+        },
+        "originalMoney": {
+          "currency": "USD",
+          "amount": "10.00"
+        },
+        "fx": {
+          "source": "actual",
+          "rate": "6.7"
+        }
+      },
+      "displayTitle": "Steam 游戏",
+      "settlement": {
+        "orderedAt": "2026-12-19T09:00:00+08:00",
+        "categoryId": "cat_service",
+        "fromAccountId": "acct_bank",
+        "ledgerId": "ledger_daily",
+        "note": "Steam 游戏",
+        "originalMoney": {
+          "currency": "USD",
+          "amount": "10.00"
+        },
+        "quote": {
+          "code": "USD",
+          "date": "2026-12-19",
+          "source": "manual",
+          "rate": "7.12"
+        },
+        "estimatedPaid": {
+          "amount": "71.20",
+          "currency": "CNY"
+        },
+        "difference": {
+          "amount": "-4.20",
+          "currency": "CNY"
+        }
+      },
+      "status": "posted",
+      "syncState": "local_only",
+      "businessDate": "2026-12-19",
+      "modifiedAt": "2026-12-19T04:00:00.000Z",
+      "principal": {
+        "amount": "67.00",
+        "currency": "CNY"
+      },
+      "feeAmount": {
+        "amount": "0.00",
+        "currency": "CNY"
+      },
+      "accountChanges": [
+        {
+          "accountId": "acct_bank",
+          "delta": {
+            "amount": "-67.00",
+            "currency": "CNY"
+          }
+        }
+      ],
+      "pocketChanges": [],
+      "affectedAccountIds": [
+        "acct_bank"
+      ],
+      "ledgerId": "ledger_daily",
+      "linkedLedgerIds": [],
+      "affectedLedgerIds": [
+        "ledger_daily"
+      ],
+      "reportImpact": {
+        "cash": {
+          "expenseDelta": {
+            "amount": "67.00",
+            "currency": "CNY"
+          },
+          "incomeDelta": {
+            "amount": "0.00",
+            "currency": "CNY"
+          }
+        },
+        "consumption": {
+          "expenseDelta": {
+            "amount": "67.00",
+            "currency": "CNY"
+          },
+          "incomeDelta": {
+            "amount": "0.00",
+            "currency": "CNY"
+          }
+        }
+      },
+      "allowedActions": [
+        "edit",
+        "delete",
+        "refund"
+      ],
+      "pending": {
+        "orderedAt": "2026-12-19T09:00:00+08:00",
+        "categoryId": "cat_service",
+        "fromAccountId": "acct_bank",
+        "ledgerId": "ledger_daily",
+        "note": "Steam 游戏",
+        "originalMoney": {
+          "currency": "USD",
+          "amount": "10.00"
+        },
+        "quote": {
+          "code": "USD",
+          "date": "2026-12-19",
+          "source": "manual",
+          "rate": "7.12"
+        },
+        "estimatedPaid": {
+          "amount": "71.20",
+          "currency": "CNY"
+        },
+        "id": "tx_steam",
+        "version": 2,
+        "status": "settled",
+        "displayTitle": "Steam 游戏",
+        "modifiedAt": "2026-12-19T04:00:00.000Z",
+        "transactionId": "tx_steam",
+        "transactionStatus": "posted",
+        "paid": {
+          "amount": "67.00",
+          "currency": "CNY"
+        },
+        "settledAt": "2026-12-19T14:00:00+08:00",
+        "difference": {
+          "amount": "-4.20",
+          "currency": "CNY"
+        },
+        "allowedActions": []
+      },
+      "undoOperationId": "op_settle"
+    }
+  },
+  "afterSettlement": {
+    "items": [
+      {
+        "type": "bank",
+        "withdrawable": true,
+        "currency": "CNY",
+        "typeConflict": false,
+        "canReconfigure": false,
+        "canPurge": false,
+        "linkedRecordCount": 3,
+        "deleted": false,
+        "pendingAmount": {
+          "amount": "0.00",
+          "currency": "CNY"
+        },
+        "pendingCount": 0,
+        "unpricedPendingCount": 0,
+        "availableComplete": true,
+        "availableBalance": {
+          "amount": "913.00",
+          "currency": "CNY"
+        },
+        "id": "w_bank",
+        "name": "示例银行卡",
+        "version": 1,
+        "archived": false,
+        "prepaid": false,
+        "includeInAssets": true,
+        "accountId": "acct_bank",
+        "opening": {
+          "amount": "1000.00",
+          "currency": "CNY"
+        },
+        "openingDate": "2026-12-19",
+        "balance": {
+          "amount": "913.00",
+          "currency": "CNY"
+        },
+        "cnyBalance": {
+          "amount": "913.00",
+          "currency": "CNY"
+        },
+        "unpricedPocketCount": 0,
+        "multiCurrency": false,
+        "pockets": [
+          {
+            "currency": "CNY",
+            "currencyName": "人民币",
+            "symbol": "¥",
+            "digits": 2,
+            "opening": {
+              "amount": "1000.00",
+              "currency": "CNY"
+            },
+            "openingDate": "2026-12-19",
+            "balance": {
+              "amount": "913.00",
+              "currency": "CNY"
+            },
+            "cnyEquivalent": {
+              "amount": "913.00",
+              "currency": "CNY"
+            },
+            "rate": "1",
+            "rateDate": "2026-12-19",
+            "priced": true,
+            "canRemove": false
+          }
+        ]
+      },
+      {
+        "type": "merchant",
+        "withdrawable": false,
+        "currency": "CNY",
+        "typeConflict": false,
+        "canReconfigure": false,
+        "canPurge": false,
+        "linkedRecordCount": 3,
+        "deleted": false,
+        "pendingAmount": {
+          "amount": "0.00",
+          "currency": "CNY"
+        },
+        "pendingCount": 0,
+        "unpricedPendingCount": 0,
+        "availableComplete": true,
+        "availableBalance": {
+          "amount": "14.00",
+          "currency": "CNY"
+        },
+        "id": "w_shop",
+        "name": "示例商家",
+        "version": 1,
+        "archived": false,
+        "prepaid": true,
+        "includeInAssets": false,
+        "accountId": "acct_shop",
+        "opening": {
+          "amount": "0.00",
+          "currency": "CNY"
+        },
+        "openingDate": "2026-12-19",
+        "balance": {
+          "amount": "14.00",
+          "currency": "CNY"
+        },
+        "cnyBalance": {
+          "amount": "14.00",
+          "currency": "CNY"
+        },
+        "unpricedPocketCount": 0,
+        "multiCurrency": false,
+        "pockets": [
+          {
+            "currency": "CNY",
+            "currencyName": "人民币",
+            "symbol": "¥",
+            "digits": 2,
+            "opening": {
+              "amount": "0.00",
+              "currency": "CNY"
+            },
+            "openingDate": "2026-12-19",
+            "balance": {
+              "amount": "14.00",
+              "currency": "CNY"
+            },
+            "cnyEquivalent": {
+              "amount": "14.00",
+              "currency": "CNY"
+            },
+            "rate": "1",
+            "rateDate": "2026-12-19",
+            "priced": true,
+            "canRemove": false
+          }
+        ]
+      }
+    ],
+    "balance": {
+      "amount": "913.00",
+      "currency": "CNY"
+    },
+    "available": {
+      "amount": "913.00",
+      "currency": "CNY"
+    },
+    "pendingAmount": {
+      "amount": "0.00",
+      "currency": "CNY"
+    },
+    "pendingCount": 0,
+    "unpricedPendingCount": 0,
+    "availableComplete": true,
+    "prepaid": {
+      "amount": "14.00",
+      "currency": "CNY"
+    }
+  }
+}

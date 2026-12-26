@@ -4,6 +4,10 @@ import '../models/ledger_models.dart';
 import '../state/ledger_controller.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
+import '../widgets/amount_text_field.dart';
+import '../widgets/anchored_dropdown.dart';
+import '../widgets/app_toast.dart';
+import '../widgets/batch_action_modal.dart';
 import '../widgets/money_text.dart';
 import '../widgets/state_views.dart';
 import '../widgets/transaction_detail_pane.dart';
@@ -20,11 +24,20 @@ class TransactionsPage extends StatefulWidget {
 
 class _TransactionsPageState extends State<TransactionsPage> {
   final _queryCtrl = TextEditingController();
+  final _minAmountCtrl = TextEditingController();
+  final _maxAmountCtrl = TextEditingController();
+  String? _ledgerFilter;
+  bool _ledgerFilterOverridden = false;
   String? _typeFilter;
   String? _walletFilter;
   String? _categoryFilter;
+  String? _currencyFilter; // null | CNY | FOREIGN | USD | ...
+  String? _paymentChannelFilter; // null | direct | pch_...
+  bool _hasRefundOnly = false;
+  String _sort = 'time_desc'; // time_desc | time_asc | amount_desc | amount_asc
   String? _startDate;
   String? _endDateExclusive;
+  bool _showAdvancedFilters = false;
 
   List<TransactionRecord> _items = const [];
   SummaryMetrics? _summary;
@@ -36,12 +49,18 @@ class _TransactionsPageState extends State<TransactionsPage> {
   Object? _error;
 
   String? _selectedTxId;
+  bool _selectionMode = false;
+  final Set<String> _selectedIds = {};
+  bool _selectAllFiltered = false;
   int _lastRev = -1;
   String _lastView = '';
+  String? _lastGlobalLedgerId;
 
   @override
   void dispose() {
     _queryCtrl.dispose();
+    _minAmountCtrl.dispose();
+    _maxAmountCtrl.dispose();
     super.dispose();
   }
 
@@ -49,22 +68,162 @@ class _TransactionsPageState extends State<TransactionsPage> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final ctrl = LedgerScope.of(context);
-    if (_lastRev != ctrl.dataRevision || _lastView != ctrl.view) {
+    final globalLedgerChanged = _lastGlobalLedgerId != ctrl.activeLedgerId;
+    if (globalLedgerChanged) {
+      _lastGlobalLedgerId = ctrl.activeLedgerId;
+      if (!_ledgerFilterOverridden) {
+        _ledgerFilter = ctrl.activeLedgerId;
+      }
+    }
+    if (_lastRev != ctrl.dataRevision ||
+        _lastView != ctrl.view ||
+        globalLedgerChanged) {
       _lastRev = ctrl.dataRevision;
       _lastView = ctrl.view;
       _search(reset: true);
     }
   }
 
+  Json _currentFilterArgs(LedgerController ctrl) {
+    final minAmt = _minAmountCtrl.text.trim();
+    final maxAmt = _maxAmountCtrl.text.trim();
+    return <String, dynamic>{
+      'view': ctrl.view,
+      'sort': _sort,
+      if (_ledgerFilter != null) 'ledgerId': _ledgerFilter,
+      if (_queryCtrl.text.trim().isNotEmpty) 'query': _queryCtrl.text.trim(),
+      if (_typeFilter != null) 'type': _typeFilter,
+      if (_walletFilter != null) 'walletId': _walletFilter,
+      if (_categoryFilter != null) 'categoryId': _categoryFilter,
+      if (_currencyFilter != null) 'currency': _currencyFilter,
+      if (_paymentChannelFilter != null)
+        'paymentChannelId': _paymentChannelFilter,
+      if (minAmt.isNotEmpty) 'minAmount': minAmt,
+      if (maxAmt.isNotEmpty) 'maxAmount': maxAmt,
+      if (_hasRefundOnly) 'hasRefund': true,
+      if (_startDate != null) 'startDate': _startDate,
+      if (_endDateExclusive != null) 'endDateExclusive': _endDateExclusive,
+    };
+  }
+
+  void _exitSelectionMode() {
+    setState(() {
+      _selectionMode = false;
+      _selectedIds.clear();
+      _selectAllFiltered = false;
+    });
+  }
+
+  void _toggleSelectItem(String id) {
+    setState(() {
+      _selectAllFiltered = false;
+      if (_selectedIds.contains(id)) {
+        _selectedIds.remove(id);
+      } else {
+        _selectedIds.add(id);
+      }
+    });
+  }
+
+  Future<void> _openBatchAction(String action) async {
+    final ctrl = LedgerScope.of(context);
+    final count = _selectAllFiltered ? _totalCount : _selectedIds.length;
+    if (count == 0) {
+      AppToast.show(context, '请先勾选至少一笔交易', tone: ToastTone.warning);
+      return;
+    }
+    final res = await BatchActionModal.show(
+      context,
+      action: action,
+      transactionIds: _selectAllFiltered ? null : _selectedIds.toList(),
+      filter: _selectAllFiltered ? _currentFilterArgs(ctrl) : null,
+      displayCount: count,
+    );
+    if (res == null || !mounted) return;
+    _exitSelectionMode();
+    await _search(reset: true);
+    if (!mounted) return;
+    final verb = switch (res.action) {
+      'change_category' => '批量修改分类',
+      'change_account' => '批量修改钱包',
+      'change_ledger' => '批量迁移主账本',
+      'link_ledgers' => '批量计入账本',
+      'unlink_ledgers' => '批量移出关联',
+      'delete' => '批量移入回收站',
+      _ => '批量操作',
+    };
+    final msg =
+        '已$verb ${res.affectedCount} 笔${res.skippedCount > 0 ? '（跳过 ${res.skippedCount} 笔）' : ''}';
+    if (res.undoOperationId != null) {
+      AppToast.showUndoable(
+        context,
+        msg,
+        undoFeedback: '已整批撤销 $verb（${res.affectedCount} 笔）',
+        onUndo: () async {
+          await ctrl.undoRawOperation(res.undoOperationId!);
+          if (mounted) await _search(reset: true);
+        },
+      );
+    } else {
+      AppToast.show(context, msg);
+    }
+  }
+
+  bool get _isDefaultUnfiltered =>
+      _sort == 'time_desc' &&
+      _queryCtrl.text.trim().isEmpty &&
+      _typeFilter == null &&
+      _walletFilter == null &&
+      _categoryFilter == null &&
+      _currencyFilter == null &&
+      _paymentChannelFilter == null &&
+      _minAmountCtrl.text.trim().isEmpty &&
+      _maxAmountCtrl.text.trim().isEmpty &&
+      !_hasRefundOnly &&
+      _startDate == null &&
+      _endDateExclusive == null;
+
   Future<void> _search({required bool reset}) async {
     final ctrl = LedgerScope.of(context);
     if (!ctrl.isReady) return;
     if (!reset && (_nextCursor == null || _loadingMore)) return;
 
+    if (reset && _isDefaultUnfiltered) {
+      final cached = ctrl.cachedFirstTransactionsPage(
+        view: ctrl.view,
+        ledgerId: _ledgerFilter,
+      );
+      if (cached != null) {
+        setState(() {
+          _items = cached.items;
+          _totalCount = cached.totalCount;
+          _nextCursor = cached.nextCursor;
+          _summary = cached.summary;
+          _loading = false;
+          _loadingMore = false;
+          _error = null;
+          if (_selectionMode) {
+            _selectedIds.clear();
+            _selectAllFiltered = false;
+          }
+          if (_selectedTxId == null && _items.isNotEmpty) {
+            _selectedTxId = _items.first.id;
+          }
+        });
+        return;
+      }
+    }
+
     setState(() {
       if (reset) {
-        _loading = true;
+        if (_items.isEmpty) {
+          _loading = true;
+        }
         _error = null;
+        if (_selectionMode) {
+          _selectedIds.clear();
+          _selectAllFiltered = false;
+        }
       } else {
         _loadingMore = true;
       }
@@ -72,24 +231,28 @@ class _TransactionsPageState extends State<TransactionsPage> {
 
     try {
       final args = <String, dynamic>{
-        'view': ctrl.view,
+        ..._currentFilterArgs(ctrl),
         'limit': 30,
-        if (_queryCtrl.text.trim().isNotEmpty) 'query': _queryCtrl.text.trim(),
-        if (_typeFilter != null) 'type': _typeFilter,
-        if (_walletFilter != null) 'walletId': _walletFilter,
-        if (_categoryFilter != null) 'categoryId': _categoryFilter,
-        if (_startDate != null) 'startDate': _startDate,
-        if (_endDateExclusive != null) 'endDateExclusive': _endDateExclusive,
         if (!reset && _nextCursor != null) 'cursor': _nextCursor,
+        if (!reset) 'skipSummary': true,
       };
       final raw = await ctrl.ledger.call('transactions.search', args);
       final page = TransactionPageData.fromJson(raw);
+      if (reset && _isDefaultUnfiltered) {
+        ctrl.cacheFirstTransactionsPage(
+          page,
+          view: ctrl.view,
+          ledgerId: _ledgerFilter,
+        );
+      }
       if (!mounted) return;
       setState(() {
         _items = reset ? page.items : [..._items, ...page.items];
         _totalCount = page.totalCount;
         _nextCursor = page.nextCursor;
-        _summary = page.summary;
+        if (reset || page.summary != null) {
+          _summary = page.summary;
+        }
         _loading = false;
         _loadingMore = false;
         if (_selectedTxId == null && _items.isNotEmpty) {
@@ -99,9 +262,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
     } on LedgerException catch (e) {
       if (!mounted) return;
       if (e.code == 'CURSOR_STALE' && !reset) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('数据有变化，已自动刷新第一页')),
-        );
+        AppToast.show(context, '数据有变化，已自动刷新第一页', tone: ToastTone.info);
         await _search(reset: true);
         return;
       }
@@ -146,23 +307,47 @@ class _TransactionsPageState extends State<TransactionsPage> {
   }
 
   void _clearFilters() {
+    final ctrl = LedgerScope.of(context);
     _queryCtrl.clear();
+    _minAmountCtrl.clear();
+    _maxAmountCtrl.clear();
     setState(() {
+      _ledgerFilter = ctrl.activeLedgerId;
+      _ledgerFilterOverridden = false;
       _typeFilter = null;
       _walletFilter = null;
       _categoryFilter = null;
+      _currencyFilter = null;
+      _paymentChannelFilter = null;
+      _hasRefundOnly = false;
+      _sort = 'time_desc';
       _startDate = null;
       _endDateExclusive = null;
     });
     _search(reset: true);
   }
 
+  int get _advancedFilterCount {
+    var n = 0;
+    if (_minAmountCtrl.text.trim().isNotEmpty ||
+        _maxAmountCtrl.text.trim().isNotEmpty) {
+      n++;
+    }
+    if (_currencyFilter != null) n++;
+    if (_paymentChannelFilter != null) n++;
+    if (_hasRefundOnly) n++;
+    if (_sort != 'time_desc') n++;
+    return n;
+  }
+
   bool get _hasFilters =>
       _queryCtrl.text.trim().isNotEmpty ||
+      _ledgerFilterOverridden ||
       _typeFilter != null ||
       _walletFilter != null ||
       _categoryFilter != null ||
-      _startDate != null;
+      _startDate != null ||
+      _advancedFilterCount > 0;
 
   @override
   Widget build(BuildContext context) {
@@ -196,7 +381,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
                       controller: _queryCtrl,
                       onSubmitted: (_) => _search(reset: true),
                       decoration: InputDecoration(
-                        hintText: '搜索标题、商家、备注、标签...',
+                        hintText: '搜索分类、备注...',
                         prefixIcon: const Icon(Icons.search_rounded, size: 20),
                         isDense: true,
                         suffixIcon: _queryCtrl.text.isNotEmpty
@@ -216,6 +401,19 @@ class _TransactionsPageState extends State<TransactionsPage> {
                     onPressed: () => _search(reset: true),
                     child: const Text('搜索'),
                   ),
+                  const SizedBox(width: 6),
+                  FilterChip(
+                    avatar: const Icon(Icons.tune_rounded, size: 16),
+                    label: Text(
+                      _advancedFilterCount > 0
+                          ? '高级筛选 ($_advancedFilterCount)'
+                          : '高级筛选',
+                    ),
+                    selected: _showAdvancedFilters || _advancedFilterCount > 0,
+                    onSelected: (_) => setState(
+                      () => _showAdvancedFilters = !_showAdvancedFilters,
+                    ),
+                  ),
                 ],
               ),
               const SizedBox(height: 10),
@@ -223,24 +421,50 @@ class _TransactionsPageState extends State<TransactionsPage> {
                 scrollDirection: Axis.horizontal,
                 child: Row(
                   children: [
+                    // Ledger Filter (shown when multiple ledgers exist or filtered)
+                    if (ctrl.allLedgers.length > 1 || _ledgerFilter != null) ...[
+                      _FilterDropdownChip<String?>(
+                        label: _ledgerFilter == null
+                            ? '全部账本'
+                            : ctrl.ledgerName(_ledgerFilter),
+                        value: _ledgerFilter,
+                        active: _ledgerFilter != null,
+                        options: [
+                          const AnchoredOption(value: null, label: '全部账本'),
+                          for (final l in ctrl.allLedgers)
+                            AnchoredOption(
+                              value: l.id,
+                              label: l.archived ? '${l.name}（已归档）' : l.name,
+                            ),
+                        ],
+                        onChanged: (v) {
+                          setState(() {
+                            _ledgerFilter = v;
+                            _ledgerFilterOverridden = v != ctrl.activeLedgerId;
+                          });
+                          _search(reset: true);
+                        },
+                      ),
+                      const SizedBox(width: 8),
+                    ],
                     // Type Filter
                     _FilterDropdownChip<String?>(
                       label: _typeFilter == null
                           ? '全部类型'
                           : LedgerFormat.txTypeLabel(_typeFilter!),
+                      value: _typeFilter,
                       active: _typeFilter != null,
-                      items: const [
-                        DropdownMenuItem(value: null, child: Text('全部类型')),
-                        DropdownMenuItem(value: 'expense', child: Text('普通支出')),
-                        DropdownMenuItem(value: 'income', child: Text('普通收入')),
-                        DropdownMenuItem(
-                            value: 'merchant_topup', child: Text('商家充值')),
-                        DropdownMenuItem(
-                            value: 'prepaid_purchase', child: Text('预付消费')),
-                        DropdownMenuItem(value: 'refund', child: Text('退款')),
-                        DropdownMenuItem(value: 'transfer', child: Text('转账')),
-                        DropdownMenuItem(
-                            value: 'adjustment', child: Text('余额校正')),
+                      options: const [
+                        AnchoredOption(value: null, label: '全部类型'),
+                        AnchoredOption(value: 'expense', label: '普通支出'),
+                        AnchoredOption(value: 'income', label: '普通收入'),
+                        AnchoredOption(
+                            value: 'merchant_topup', label: '余额充值'),
+                        AnchoredOption(
+                            value: 'prepaid_purchase', label: '预付消费'),
+                        AnchoredOption(value: 'refund', label: '退款'),
+                        AnchoredOption(value: 'transfer', label: '转账'),
+                        AnchoredOption(value: 'adjustment', label: '余额校正'),
                       ],
                       onChanged: (v) {
                         setState(() => _typeFilter = v);
@@ -253,11 +477,12 @@ class _TransactionsPageState extends State<TransactionsPage> {
                       label: _walletFilter == null
                           ? '全部钱包'
                           : (ctrl.walletById(_walletFilter)?.name ?? '钱包'),
+                      value: _walletFilter,
                       active: _walletFilter != null,
-                      items: [
-                        const DropdownMenuItem(value: null, child: Text('全部钱包')),
+                      options: [
+                        const AnchoredOption(value: null, label: '全部钱包'),
                         for (final w in wallets)
-                          DropdownMenuItem(value: w.id, child: Text(w.name)),
+                          AnchoredOption(value: w.id, label: w.name),
                       ],
                       onChanged: (v) {
                         setState(() => _walletFilter = v);
@@ -267,14 +492,40 @@ class _TransactionsPageState extends State<TransactionsPage> {
                     const SizedBox(width: 8),
                     // Category Filter
                     _FilterDropdownChip<String?>(
+                      toggleKey: const Key('tx_category_filter_chip'),
+                      panelKey: const Key('tx_category_filter_panel'),
                       label: _categoryFilter == null
                           ? '全部分类'
                           : ctrl.categoryDisplayName(_categoryFilter),
+                      value: _categoryFilter,
                       active: _categoryFilter != null,
-                      items: [
-                        const DropdownMenuItem(value: null, child: Text('全部分类')),
+                      minMenuWidth: 210,
+                      options: [
+                        const AnchoredOption(
+                          key: Key('tx_category_filter_opt_all'),
+                          value: null,
+                          label: '全部分类',
+                          leading: Icon(Icons.apps_rounded, size: 17),
+                        ),
                         for (final c in categories)
-                          DropdownMenuItem(value: c.id, child: Text(c.name)),
+                          AnchoredOption(
+                            key: Key('tx_category_filter_opt_${c.id}'),
+                            value: c.id,
+                            label: ctrl.categoryPath(c.id),
+                            leading: Icon(
+                              LedgerIcons.forCategory(
+                                c.icon,
+                                c.id,
+                                c.kind,
+                                name: c.name,
+                              ),
+                              size: 17,
+                              color: c.color != null
+                                  ? LedgerIcons.parseColor(c.color)
+                                  : LedgerIcons.defaultCategoryColor(
+                                      c.id, c.kind),
+                            ),
+                          ),
                       ],
                       onChanged: (v) {
                         setState(() => _categoryFilter = v);
@@ -301,6 +552,146 @@ class _TransactionsPageState extends State<TransactionsPage> {
                   ],
                 ),
               ),
+              if (_showAdvancedFilters) ...[
+                const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: lc.surfaceSubtle,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: lc.borderSubtle),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: AmountTextField(
+                              controller: _minAmountCtrl,
+                              labelText: '最小金额 (CNY)',
+                              hintText: '0.00',
+                              onChanged: (_) {},
+                            ),
+                          ),
+                          const Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 8),
+                            child: Text('~'),
+                          ),
+                          Expanded(
+                            child: AmountTextField(
+                              controller: _maxAmountCtrl,
+                              labelText: '最大金额 (CNY)',
+                              hintText: '不限',
+                              onChanged: (_) {},
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          FilledButton.tonal(
+                            onPressed: () => _search(reset: true),
+                            child: const Text('应用'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          _FilterDropdownChip<String?>(
+                            label: switch (_currencyFilter) {
+                              null => '全部币种',
+                              'CNY' => '仅人民币 (CNY)',
+                              'FOREIGN' => '全部外币',
+                              final code => '币种：$code',
+                            },
+                            value: _currencyFilter,
+                            active: _currencyFilter != null,
+                            options: [
+                              const AnchoredOption(value: null, label: '全部币种'),
+                              const AnchoredOption(
+                                  value: 'CNY', label: '仅人民币 (CNY)'),
+                              const AnchoredOption(
+                                  value: 'FOREIGN', label: '全部外币'),
+                              for (final c in ctrl.currencies
+                                  .where((e) => e.code != 'CNY'))
+                                AnchoredOption(
+                                  value: c.code,
+                                  label: '${c.code} · ${c.name}',
+                                ),
+                            ],
+                            onChanged: (v) {
+                              setState(() => _currencyFilter = v);
+                              _search(reset: true);
+                            },
+                          ),
+                          if (ctrl.allPaymentChannels.isNotEmpty)
+                            _FilterDropdownChip<String?>(
+                              label: switch (_paymentChannelFilter) {
+                                null => '全部支付渠道',
+                                'direct' => '账户直付',
+                                final id =>
+                                  '渠道：${ctrl.paymentChannelName(id)}',
+                              },
+                              value: _paymentChannelFilter,
+                              active: _paymentChannelFilter != null,
+                              options: [
+                                const AnchoredOption(
+                                    value: null, label: '全部支付渠道'),
+                                const AnchoredOption(
+                                    value: 'direct', label: '账户直付'),
+                                for (final ch in ctrl.allPaymentChannels)
+                                  AnchoredOption(
+                                    value: ch.id,
+                                    label: ch.archived
+                                        ? '${ch.name}（已归档）'
+                                        : ch.name,
+                                  ),
+                              ],
+                              onChanged: (v) {
+                                setState(() => _paymentChannelFilter = v);
+                                _search(reset: true);
+                              },
+                            ),
+                          _FilterDropdownChip<String>(
+                            label: switch (_sort) {
+                              'time_asc' => '排序：时间最早',
+                              'amount_desc' => '排序：金额从高到低',
+                              'amount_asc' => '排序：金额从低到高',
+                              _ => '排序：时间最新',
+                            },
+                            value: _sort,
+                            active: _sort != 'time_desc',
+                            options: const [
+                              AnchoredOption(value: 'time_desc', label: '时间最新'),
+                              AnchoredOption(value: 'time_asc', label: '时间最早'),
+                              AnchoredOption(
+                                  value: 'amount_desc', label: '金额从高到低'),
+                              AnchoredOption(
+                                  value: 'amount_asc', label: '金额从低到高'),
+                            ],
+                            onChanged: (v) {
+                              if (v == null) return;
+                              setState(() => _sort = v);
+                              _search(reset: true);
+                            },
+                          ),
+                          FilterChip(
+                            label: const Text('仅看退款相关'),
+                            selected: _hasRefundOnly,
+                            onSelected: (v) {
+                              setState(() => _hasRefundOnly = v);
+                              _search(reset: true);
+                            },
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -359,6 +750,74 @@ class _TransactionsPageState extends State<TransactionsPage> {
             ),
           ),
 
+        // Multi-Select Control Strip
+        if (_selectionMode && !_loading && _items.isNotEmpty)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.08),
+              border: Border(bottom: BorderSide(color: lc.borderSubtle)),
+            ),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  _selectAllFiltered
+                      ? '已锁定全部筛选结果（$_totalCount 笔）'
+                      : '已选 ${_selectedIds.length} 笔',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                ),
+                TextButton(
+                  onPressed: () {
+                    setState(() {
+                      _selectAllFiltered = false;
+                      if (_selectedIds.length == _items.length) {
+                        _selectedIds.clear();
+                      } else {
+                        _selectedIds
+                          ..clear()
+                          ..addAll(_items.map((e) => e.id));
+                      }
+                    });
+                  },
+                  child: Text(
+                    _selectedIds.length == _items.length && !_selectAllFiltered
+                        ? '取消本页'
+                        : '全选本页 (${_items.length})',
+                  ),
+                ),
+                if (_totalCount > 0)
+                  ActionChip(
+                    avatar: Icon(
+                      _selectAllFiltered
+                          ? Icons.check_circle_rounded
+                          : Icons.select_all_rounded,
+                      size: 16,
+                    ),
+                    label: Text('选中全部 $_totalCount 笔'),
+                    onPressed: () {
+                      setState(() {
+                        _selectAllFiltered = !_selectAllFiltered;
+                        if (_selectAllFiltered) {
+                          _selectedIds
+                            ..clear()
+                            ..addAll(_items.map((e) => e.id));
+                        } else {
+                          _selectedIds.clear();
+                        }
+                      });
+                    },
+                  ),
+              ],
+            ),
+          ),
+
         // List Body
         Expanded(
           child: _loading
@@ -374,7 +833,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
                           title: _hasFilters ? '没有匹配的交易记录' : '暂无交易记录',
                           subtitle: _hasFilters
                               ? '尝试放宽搜索关键词、分类或日期范围。'
-                              : '点击“记一笔”创建第一笔支出、收入或商家充值记录。',
+                              : '点击“记一笔”创建第一笔支出、收入或余额充值记录。',
                           primaryAction: _hasFilters
                               ? OutlinedButton(
                                   onPressed: _clearFilters,
@@ -411,18 +870,41 @@ class _TransactionsPageState extends State<TransactionsPage> {
                                         TransactionTile(
                                           tx: entry.value[i],
                                           view: ctrl.view,
+                                          selectionMode: _selectionMode,
+                                          checked: _selectAllFiltered ||
+                                              _selectedIds
+                                                  .contains(entry.value[i].id),
                                           selected: wide &&
-                                              _selectedTxId == entry.value[i].id,
+                                              !_selectionMode &&
+                                              _selectedTxId ==
+                                                  entry.value[i].id,
+                                          onLongPress: () {
+                                            if (!_selectionMode) {
+                                              setState(() {
+                                                _selectionMode = true;
+                                                _selectAllFiltered = false;
+                                                _selectedIds
+                                                  ..clear()
+                                                  ..add(entry.value[i].id);
+                                              });
+                                            }
+                                          },
                                           onTap: () {
+                                            if (_selectionMode) {
+                                              _toggleSelectItem(
+                                                  entry.value[i].id);
+                                              return;
+                                            }
                                             if (wide) {
-                                              setState(() =>
-                                                  _selectedTxId = entry.value[i].id);
+                                              setState(() => _selectedTxId =
+                                                  entry.value[i].id);
                                             } else {
                                               Navigator.of(context).push(
                                                 MaterialPageRoute(
                                                   builder: (_) =>
                                                       TransactionDetailPage(
-                                                    transactionId: entry.value[i].id,
+                                                    transactionId:
+                                                        entry.value[i].id,
                                                   ),
                                                 ),
                                               );
@@ -442,9 +924,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
                                         ? null
                                         : () => _search(reset: false),
                                     child: Text(
-                                      _loadingMore
-                                          ? '加载中...'
-                                          : '加载更多（已显示 ${_items.length}/$_totalCount）',
+                                      _loadingMore ? '加载中...' : '加载更多',
                                     ),
                                   ),
                                 ),
@@ -454,25 +934,100 @@ class _TransactionsPageState extends State<TransactionsPage> {
                           ),
                         ),
         ),
+
+        // Bottom Batch Action Bar (shown only in selection mode)
+        if (_selectionMode)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: Theme.of(context).cardTheme.color ??
+                  Theme.of(context).colorScheme.surface,
+              border: Border(top: BorderSide(color: lc.borderSubtle)),
+            ),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  FilledButton.tonalIcon(
+                    onPressed: (_selectAllFiltered || _selectedIds.isNotEmpty)
+                        ? () => _openBatchAction('change_category')
+                        : null,
+                    icon: const Icon(Icons.category_outlined, size: 17),
+                    label: const Text('改分类'),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton.tonalIcon(
+                    onPressed: (_selectAllFiltered || _selectedIds.isNotEmpty)
+                        ? () => _openBatchAction('change_account')
+                        : null,
+                    icon: const Icon(Icons.account_balance_wallet_outlined,
+                        size: 17),
+                    label: const Text('改钱包'),
+                  ),
+                  if (ctrl.ledgers.length > 1) ...[
+                    const SizedBox(width: 8),
+                    FilledButton.tonalIcon(
+                      onPressed: (_selectAllFiltered || _selectedIds.isNotEmpty)
+                          ? () => _openBatchAction('change_ledger')
+                          : null,
+                      icon: const Icon(Icons.menu_book_outlined, size: 17),
+                      label: const Text('改账本'),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton.tonalIcon(
+                      onPressed: (_selectAllFiltered || _selectedIds.isNotEmpty)
+                          ? () => _openBatchAction('link_ledgers')
+                          : null,
+                      icon: const Icon(Icons.link_rounded, size: 17),
+                      label: const Text('跨账本关联'),
+                    ),
+                  ],
+                  const SizedBox(width: 8),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: lc.expense,
+                      side: BorderSide(color: lc.expense.withValues(alpha: 0.4)),
+                    ),
+                    onPressed: (_selectAllFiltered || _selectedIds.isNotEmpty)
+                        ? () => _openBatchAction('delete')
+                        : null,
+                    icon: const Icon(Icons.delete_outline_rounded, size: 17),
+                    label: const Text('删除'),
+                  ),
+                ],
+              ),
+            ),
+          ),
       ],
     );
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('交易明细'),
+        title: Text(wide ? '交易明细' : '明细'),
         actions: [
-          ViewModeSwitcher(
-            view: ctrl.view,
-            compact: !wide,
-            onChanged: ctrl.setView,
-          ),
-          const SizedBox(width: 10),
-          FilledButton.icon(
-            onPressed: widget.onOpenNewTransaction,
-            icon: const Icon(Icons.add_rounded, size: 18),
-            label: const Text('记一笔'),
-          ),
-          const SizedBox(width: 14),
+          if (_selectionMode)
+            TextButton.icon(
+              onPressed: _exitSelectionMode,
+              icon: const Icon(Icons.close_rounded, size: 18),
+              label: const Text('取消批量'),
+            )
+          else if (_items.isNotEmpty)
+            TextButton.icon(
+              onPressed: () => setState(() => _selectionMode = true),
+              icon: const Icon(Icons.checklist_rounded, size: 18),
+              label: const Text('批量管理'),
+            ),
+          if (wide) ...[
+            const SizedBox(width: 6),
+            FilledButton.icon(
+              onPressed: widget.onOpenNewTransaction,
+              icon: const Icon(Icons.add_rounded, size: 18),
+              label: const Text('记一笔'),
+            ),
+            const SizedBox(width: 12),
+          ] else
+            const SizedBox(width: 6),
         ],
       ),
       body: wide
@@ -505,56 +1060,118 @@ class _TransactionsPageState extends State<TransactionsPage> {
 
 class _FilterDropdownChip<T> extends StatelessWidget {
   final String label;
+  final T? value;
   final bool active;
-  final List<DropdownMenuItem<T>> items;
+  final List<AnchoredOption<T>> options;
   final ValueChanged<T?> onChanged;
+  final double minMenuWidth;
+  final Key? toggleKey;
+  final Key? panelKey;
 
   const _FilterDropdownChip({
     required this.label,
+    required this.value,
     required this.active,
-    required this.items,
+    required this.options,
     required this.onChanged,
+    this.minMenuWidth = 176,
+    this.toggleKey,
+    this.panelKey,
   });
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final lc = context.ledgerColors;
-    return PopupMenuButton<T>(
-      onSelected: onChanged,
-      itemBuilder: (_) => [
-        for (final item in items)
-          PopupMenuItem<T>(
-            value: item.value,
-            child: item.child,
+    return AnchoredPopover(
+      minWidth: minMenuWidth,
+      maxWidth: 260,
+      maxHeight: 300,
+      panelKey: panelKey,
+      anchorBuilder: (ctx, isOpen, toggle) => InkWell(
+        key: toggleKey,
+        onTap: toggle,
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+          decoration: BoxDecoration(
+            color: (active || isOpen)
+                ? cs.primary.withValues(alpha: 0.12)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: (active || isOpen) ? cs.primary : lc.borderSubtle,
+            ),
           ),
-      ],
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-        decoration: BoxDecoration(
-          color: active ? cs.primary.withValues(alpha: 0.12) : Colors.transparent,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: active ? cs.primary : lc.borderSubtle,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: (active || isOpen)
+                      ? FontWeight.w600
+                      : FontWeight.w500,
+                  color: (active || isOpen) ? cs.primary : null,
+                ),
+              ),
+              const SizedBox(width: 4),
+              Icon(
+                isOpen
+                    ? Icons.keyboard_arrow_up_rounded
+                    : Icons.keyboard_arrow_down_rounded,
+                size: 17,
+                color: (active || isOpen) ? cs.primary : lc.textSecondary,
+              ),
+            ],
           ),
         ),
-        child: Row(
+      ),
+      panelBuilder: (ctx, close) => SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                color: active ? cs.primary : null,
+            for (final opt in options)
+              InkWell(
+                key: opt.key,
+                onTap: () {
+                  close();
+                  onChanged(opt.value);
+                },
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  color: opt.value == value
+                      ? cs.primary.withValues(alpha: 0.08)
+                      : null,
+                  child: Row(
+                    children: [
+                      if (opt.leading != null) ...[
+                        opt.leading!,
+                        const SizedBox(width: 10),
+                      ],
+                      Expanded(
+                        child: Text(
+                          opt.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: opt.value == value
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                            color: opt.value == value ? cs.primary : null,
+                          ),
+                        ),
+                      ),
+                      if (opt.value == value)
+                        Icon(Icons.check_rounded, size: 17, color: cs.primary),
+                    ],
+                  ),
+                ),
               ),
-            ),
-            const SizedBox(width: 4),
-            Icon(
-              Icons.arrow_drop_down_rounded,
-              size: 18,
-              color: active ? cs.primary : lc.textSecondary,
-            ),
           ],
         ),
       ),

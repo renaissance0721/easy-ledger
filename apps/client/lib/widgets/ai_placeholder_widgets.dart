@@ -1,9 +1,9 @@
 import 'package:material_ui/material_ui.dart';
+import '../config/app_info.dart';
 import '../theme/app_theme.dart';
 import 'state_views.dart';
 
-/// Reserved Slot #1: Standalone AI Assistant Page (hidden by default in V0.1.0,
-/// toggleable via Settings -> AI 助手预览 to verify layout before Phase 5).
+/// Reserved Slot #1: Standalone AI Assistant Page.
 class AiAssistantPlaceholderPage extends StatelessWidget {
   const AiAssistantPlaceholderPage({super.key});
 
@@ -13,12 +13,12 @@ class AiAssistantPlaceholderPage extends StatelessWidget {
     final lc = context.ledgerColors;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('AI 助手（预留布局）'),
+        title: const Text('AI 助手'),
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 16),
             child: TagBadge(
-              text: '第五阶段接入',
+              text: '暂未接入',
               color: lc.prepaid,
               background: lc.prepaidContainer,
             ),
@@ -101,7 +101,7 @@ class _MockConversationPane extends StatelessWidget {
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        'V0.1.0 当前为离线核心版，不调用模型、同步或远程接口。此页面仅用于验证第五阶段 AI 对话与候选交易卡片的布局预留。',
+                        '当前版本 ${AppInfo.displayVersion} 为纯离线模式，AI 功能尚未接入。',
                         style: TextStyle(fontSize: 12.5, color: lc.prepaid),
                       ),
                     ),
@@ -178,7 +178,7 @@ class _MockConversationPane extends StatelessWidget {
                 child: TextField(
                   enabled: false,
                   decoration: InputDecoration(
-                    hintText: '第五阶段启用：支持直连 API / 本地模型 / VPS 代理...',
+                    hintText: 'AI 功能暂未启用',
                     prefixIcon: const Icon(Icons.auto_awesome_outlined),
                   ),
                 ),
@@ -200,58 +200,75 @@ class _MockConversationPane extends StatelessWidget {
 class AskAiContextButton extends StatelessWidget {
   final String pageName;
   final String contextSummary;
+  final bool compact;
 
   const AskAiContextButton({
     super.key,
     required this.pageName,
     required this.contextSummary,
+    this.compact = false,
   });
+
+  void _openSheet(BuildContext context) {
+    final lc = context.ledgerColors;
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.auto_awesome_rounded, color: lc.prepaid),
+                const SizedBox(width: 8),
+                Text(
+                  '问 AI（当前页面：$pageName）',
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Chip(
+              avatar: const Icon(Icons.filter_alt_outlined, size: 16),
+              label: Text('继承范围：$contextSummary'),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              '当前版本 ${AppInfo.displayVersion} 为离线模式，AI 对话暂未接入。',
+              style: TextStyle(fontSize: 13, color: lc.textSecondary, height: 1.5),
+            ),
+            const SizedBox(height: 16),
+            Align(
+              alignment: Alignment.centerRight,
+              child: FilledButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('知道了'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final lc = context.ledgerColors;
+    if (compact) {
+      return IconButton(
+        tooltip: '问 AI',
+        onPressed: () => _openSheet(context),
+        icon: Icon(Icons.auto_awesome_outlined, size: 20, color: lc.prepaid),
+      );
+    }
     return OutlinedButton.icon(
-      onPressed: () => showModalBottomSheet<void>(
-        context: context,
-        showDragHandle: true,
-        builder: (ctx) => Padding(
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(Icons.auto_awesome_rounded, color: lc.prepaid),
-                  const SizedBox(width: 8),
-                  Text(
-                    '问 AI（当前页面：$pageName）',
-                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Chip(
-                avatar: const Icon(Icons.filter_alt_outlined, size: 16),
-                label: Text('继承范围：$contextSummary'),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                '当前为 V0.1.0 布局预留，将在第五阶段接入 ai.chat (source: page_context)，支持按当前账本、日期与双视图口径提问并直接渲染原生图表与交易卡片。',
-                style: TextStyle(fontSize: 13, color: lc.textSecondary, height: 1.5),
-              ),
-              const SizedBox(height: 16),
-              Align(
-                alignment: Alignment.centerRight,
-                child: FilledButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
-                  child: const Text('知道了'),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+      onPressed: () => _openSheet(context),
       icon: Icon(Icons.auto_awesome_outlined, size: 16, color: lc.prepaid),
       label: const Text('问 AI'),
     );
