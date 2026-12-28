@@ -1,7 +1,7 @@
 name: easy_ledger_client
 description: "Easy Ledger personal finance app for Windows and Android"
 publish_to: 'none'
-version: 0.4.15+25
+version: 0.4.16+26
 
 environment:
   sdk: '>=3.10.0 <4.0.0'

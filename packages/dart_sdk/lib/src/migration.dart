@@ -780,9 +780,36 @@ extension _Migration on _Store {
       );
       final prev = _decode(op['previous']);
       if (_baseline() != prev['after']) _fail('VERSION_CONFLICT', '导入后账本已变化');
+      final current = _snapshot();
       final restored = _obj(
         prev['before'],
       ).map((k, v) => MapEntry(k, (v as List).map(_obj).toList()));
+      final removedByTable = <String, List<Json>>{};
+      for (final t in _tables) {
+        if (t == 'wallet_entries' ||
+            t == 'wallet_pocket_entries' ||
+            t == 'report_items' ||
+            t == 'transaction_ledgers') {
+          continue;
+        }
+        final keys = rows(
+          'PRAGMA table_info($t)',
+        ).where((c) => c['pk'] != 0).map((c) => c['name'] as String).toList();
+        if (keys.isEmpty) continue;
+        final keepKeys = {
+          for (final r in restored[t]!)
+            jsonEncode([for (final k in keys) r[k]]),
+        };
+        final removed = <Json>[];
+        for (final r in current[t]!) {
+          final sig = jsonEncode([for (final k in keys) r[k]]);
+          if (!keepKeys.contains(sig)) {
+            removed.add({for (final k in keys) k: r[k]});
+          }
+        }
+        if (removed.isNotEmpty) removedByTable[t] = removed;
+      }
+      _syncContext = {'removed': removedByTable};
       _replaceTables(restored);
       return {'rolledBack': true};
     }

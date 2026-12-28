@@ -1082,10 +1082,11 @@ class _ConflictCard extends StatelessWidget {
                   onPressed: busy ? null : () => onResolve('keep_local'),
                   child: const Text('保留本机'),
                 ),
-                OutlinedButton(
-                  onPressed: busy ? null : () => onResolve('keep_both'),
-                  child: const Text('保留双方（另存副本）'),
-                ),
+                if (item.entityType == 'transaction')
+                  OutlinedButton(
+                    onPressed: busy ? null : () => onResolve('keep_both'),
+                    child: const Text('保留双方（另存副本）'),
+                  ),
               ],
             ),
           ],

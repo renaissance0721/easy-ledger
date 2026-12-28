@@ -438,6 +438,15 @@ class _Store {
       db.execute(
         'CREATE INDEX IF NOT EXISTS reports_view_tx ON report_items(view, tx, kind, amount)',
       );
+      // Self-heal pending rows whose settlement transaction already exists
+      // (e.g. after legacy _syncMergeSnapshot inserted the transaction but skipped updating pending.state).
+      db.execute(
+        """UPDATE pending
+        SET state='settled', posted=id, version=version+1, modified_at=?
+        WHERE state='pending' AND posted IS NULL
+          AND EXISTS(SELECT 1 FROM transactions t WHERE t.id=pending.id)""",
+        [now],
+      );
       db.execute('COMMIT');
     } catch (_) {
       db.execute('ROLLBACK');

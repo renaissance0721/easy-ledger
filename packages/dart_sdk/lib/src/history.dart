@@ -734,6 +734,8 @@ extension _History on _Store {
   Json _captureUndoTransaction(String id) {
     final row = rows('SELECT * FROM transactions WHERE id=?', [id]).firstOrNull;
     if (row == null) return {'id': id, 'absent': true};
+    final pendingRows = rows('SELECT * FROM pending WHERE posted=?', [id]);
+    final csvRows = rows('SELECT * FROM csv_imports WHERE tx=?', [id]);
     return {
       'id': id,
       'deleted': row['deleted'] == 1,
@@ -743,15 +745,19 @@ extension _History on _Store {
         id,
         excludePrimary: row['ledger'] as String?,
       ),
+      if (pendingRows.isNotEmpty) 'pending': pendingRows,
+      if (csvRows.isNotEmpty) 'csvImports': csvRows,
     };
   }
 
   Json? _captureUndoWallet(String id) {
     final walletRow = rows('SELECT * FROM wallets WHERE id=?', [id]).firstOrNull;
     if (walletRow == null) return null;
+    final pockets = rows('SELECT * FROM wallet_pockets WHERE wallet=?', [id]);
     return {
       'wallet': walletRow,
       'accounts': rows('SELECT * FROM accounts WHERE wallet=?', [id]),
+      if (pockets.isNotEmpty) 'pockets': pockets,
     };
   }
 

@@ -213,7 +213,7 @@ extension _Accounting on _Store {
     }
     final time = _timestamp(stamp);
     final day = stamp.substring(0, 10);
-    if (validatingId == null && day.compareTo(today) > 0) {
+    if (validatingId == null && !_applyingRemoteSync && day.compareTo(today) > 0) {
       _invalid('occurredAt', '未来交易请使用计划');
     }
     if (type == 'refund') {

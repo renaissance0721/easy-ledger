@@ -208,7 +208,7 @@ extension _SyncEngine on _Store {
         method == 'categories.save' ||
         method == 'ledgers.save' ||
         method == 'templates.save' ||
-        method == 'schedules.save' ||
+        (method == 'schedules.save' && args['id'] == null) ||
         method == 'subscriptions.save') {
       final id = reply['id'] as String?;
       if (id != null && syncArgs['id'] == null) {
@@ -220,17 +220,172 @@ extension _SyncEngine on _Store {
           syncArgs['_forcedScheduleId'] = reply['scheduleId'];
         }
       }
+      if ((method == 'wallets.save' || method == 'accounts.open') &&
+          syncArgs['openingDate'] == null &&
+          reply['openingDate'] != null) {
+        syncArgs['openingDate'] = reply['openingDate'];
+      }
       entityType = method.split('.').first;
       entityId = id ?? '';
       localSnapshot = reply;
-    } else if (method == 'import.commitZip' ||
-        method == 'import.commitCsv' ||
-        method == 'import.rollback' ||
-        method == 'pending.settle' ||
-        method == 'schedules.execute' ||
+    } else if (method == 'wallets.savePocket') {
+      final walletId = (args['walletId'] ?? reply['id'] ?? '').toString();
+      if (syncArgs['openingDate'] == null && reply['pockets'] is List) {
+        final code = (args['currency'] ?? '').toString().toUpperCase();
+        for (final p in reply['pockets'] as List) {
+          if (p is Map && p['currency'] == code && p['openingDate'] != null) {
+            syncArgs['openingDate'] = p['openingDate'];
+            break;
+          }
+        }
+      }
+      entityType = 'wallets';
+      entityId = walletId;
+      localSnapshot = reply;
+    } else if (method == 'rates.save' || method == 'rates.deleteManual') {
+      if (syncArgs['date'] == null && reply['date'] != null) {
+        syncArgs['date'] = reply['date'];
+      }
+      entityType = 'rates';
+      entityId = '${syncArgs['code'] ?? ''}@${syncArgs['date'] ?? ''}';
+      localSnapshot = reply;
+    } else if ((method == 'schedules.save' && args['id'] != null) ||
+        method == 'schedules.pause' ||
+        method == 'schedules.resume' ||
+        method == 'schedules.end' ||
+        method == 'schedules.archive') {
+      final id = (reply['id'] ?? args['id'] ?? '').toString();
+      if (id.isEmpty) return;
+      final schedRow = rows('SELECT * FROM schedules WHERE id=?', [id]).firstOrNull;
+      if (schedRow == null) return;
+      final occRows = rows(
+        'SELECT * FROM schedule_occurrences WHERE schedule_id=?',
+        [id],
+      );
+      syncMethod = '_syncScheduleState';
+      syncArgs = {
+        'operationId': opId,
+        'id': id,
+        if (args['expectedVersion'] != null)
+          'expectedVersion': args['expectedVersion'],
+        'schedule': schedRow,
+        'occurrences': occRows,
+      };
+      entityType = 'schedules';
+      entityId = id;
+      localSnapshot = reply;
+    } else if (method == 'schedules.execute' ||
         method == 'schedules.skip' ||
         method == 'schedules.matchTransaction' ||
-        method == 'subscriptions.matchTransaction' ||
+        method == 'subscriptions.matchTransaction') {
+      final occId = (args['occurrenceId'] ??
+              reply['occurrenceId'] ??
+              (reply['occurrence'] is Map
+                  ? (reply['occurrence'] as Map)['occurrenceId']
+                  : null) ??
+              '')
+          .toString();
+      if (occId.isEmpty) return;
+      final occRow = rows(
+        'SELECT * FROM schedule_occurrences WHERE id=?',
+        [occId],
+      ).firstOrNull;
+      if (occRow == null) return;
+      Json? createdTx;
+      if (method == 'schedules.execute') {
+        final txId = (occRow['tx'] ?? reply['transactionId'] ?? '').toString();
+        if (txId.isNotEmpty &&
+            rows('SELECT 1 FROM transactions WHERE id=?', [txId]).isNotEmpty) {
+          final txDetail = detail(txId);
+          createdTx = {
+            'id': txId,
+            'draft': txDetail['draft'],
+            'linkedLedgerIds': txDetail['linkedLedgerIds'] ?? const <String>[],
+          };
+        }
+      }
+      syncMethod = '_syncOccurrenceOp';
+      syncArgs = {
+        'operationId': opId,
+        'action': method.split('.').last,
+        if (method == 'subscriptions.matchTransaction') 'isSubscription': true,
+        'occurrenceId': occId,
+        if (args['expectedVersion'] != null)
+          'expectedVersion': args['expectedVersion'],
+        'occurrence': occRow,
+        'createdTx': ?createdTx,
+      };
+      entityType = 'occurrence';
+      entityId = occId;
+      localSnapshot = reply;
+    } else if (method == 'ledgers.setLinkAll') {
+      final affected = (reply['affectedIds'] as List? ?? const [])
+          .map((e) => e.toString())
+          .where((e) => e.isNotEmpty)
+          .toList();
+      if (affected.isEmpty) return;
+      syncMethod = '_syncLinkAll';
+      syncArgs = {
+        'operationId': opId,
+        'sourceLedgerId': reply['sourceLedgerId'],
+        'targetLedgerId': reply['targetLedgerId'],
+        'linked': reply['linked'] == true,
+        'ids': affected,
+      };
+      entityType = 'ledgers';
+      entityId = (reply['sourceLedgerId'] ?? '').toString();
+      localSnapshot = reply;
+    } else if (method == 'import.rollback') {
+      final ctx = _optionalMap(_syncContext);
+      final removed = ctx == null ? null : _optionalMap(ctx['removed']);
+      if (removed == null || removed.isEmpty) return;
+      syncMethod = '_syncImportRollback';
+      syncArgs = {'operationId': opId, 'removed': removed};
+      entityType = 'import';
+      entityId = opId;
+      localSnapshot = reply;
+    } else if (method == 'pending.create' ||
+        method == 'pending.update' ||
+        method == 'pending.cancel' ||
+        method == 'pending.reopen' ||
+        method == 'pending.refreshRate') {
+      final id = (reply['id'] ?? args['id'] ?? '').toString();
+      if (id.isEmpty) return;
+      final row = rows('SELECT * FROM pending WHERE id=?', [id]).firstOrNull;
+      if (row == null) return;
+      syncMethod = '_syncPendingSave';
+      syncArgs = {
+        'operationId': opId,
+        'id': id,
+        'isCreate': method == 'pending.create',
+        if (args['expectedVersion'] != null)
+          'expectedVersion': args['expectedVersion'],
+        'row': row,
+      };
+      entityType = 'pending';
+      entityId = id;
+      localSnapshot = reply;
+    } else if (method == 'pending.settle') {
+      final id = (reply['id'] ?? args['id'] ?? '').toString();
+      if (id.isEmpty) return;
+      final pendingRow =
+          rows('SELECT * FROM pending WHERE id=?', [id]).firstOrNull;
+      if (pendingRow == null) return;
+      syncMethod = '_syncPendingSettle';
+      syncArgs = {
+        'operationId': opId,
+        'id': id,
+        if (args['expectedVersion'] != null)
+          'expectedVersion': args['expectedVersion'],
+        'draft': reply['draft'],
+        'linkedLedgerIds': reply['linkedLedgerIds'] ?? const <String>[],
+        'pending': pendingRow,
+      };
+      entityType = 'pending';
+      entityId = id;
+      localSnapshot = reply;
+    } else if (method == 'import.commitZip' ||
+        method == 'import.commitCsv' ||
         method == 'subscriptions.importCsvCommit') {
       // Complex multi-row or preview-bound mutations sync via authoritative merge snapshot.
       syncMethod = '_syncMergeSnapshot';
@@ -345,6 +500,27 @@ extension _SyncEngine on _Store {
     };
   }
 
+  int? _currentEntityVersion(String entityType, String entityId) {
+    if (entityId.isEmpty) return null;
+    final table = switch (entityType) {
+      'transaction' => 'transactions',
+      'pending' => 'pending',
+      'wallets' => 'wallets',
+      'categories' => 'categories',
+      'ledgers' => 'ledgers',
+      'paymentChannels' => 'payment_channels',
+      'templates' => 'templates',
+      'schedules' => 'schedules',
+      'subscriptions' => 'subscriptions',
+      'occurrence' => 'schedule_occurrences',
+      _ => null,
+    };
+    if (table == null) return null;
+    final found = rows('SELECT version FROM $table WHERE id=?', [entityId]);
+    if (found.isEmpty) return null;
+    return (found.single['version'] as num?)?.toInt();
+  }
+
   Json _syncResolveConflict(Json p) {
     final conflictId = _req(p, 'conflictId');
     final resolution = _req(p, 'resolution');
@@ -357,6 +533,8 @@ extension _SyncEngine on _Store {
     }
     final entityType = row['entity_type'] as String;
     final entityId = row['entity_id'] as String;
+    final origMethod = (row['method'] as String? ?? '').trim();
+    final origArgs = _decode(row['args_json']);
     final localSnap = row['local_snapshot'] == null
         ? null
         : _decode(row['local_snapshot']);
@@ -403,7 +581,7 @@ extension _SyncEngine on _Store {
         final links = (localSnap['linkedLedgerIds'] as List? ?? const [])
             .map((e) => e.toString())
             .toList();
-        final planned = plan(draft, old: existing);
+        final planned = plan(draft, historical: true, old: existing);
         final savedId = _save(existing, planned, pendingId: entityId, linkedLedgerIds: links);
         final latest = detail(savedId);
         // Enqueue overwrite to outbox with current server version as expectedVersion!
@@ -429,41 +607,77 @@ extension _SyncEngine on _Store {
             now,
           ],
         );
-      }
-    } else if (resolution == 'keep_both') {
-      if (entityType == 'transaction' && localSnap != null) {
-        final draft = Json.of(_obj(localSnap['draft']));
-        draft.remove('id');
-        final note = (draft['note'] as String? ?? '').trim();
-        draft['note'] = note.isEmpty ? '冲突保留副本' : '$note（冲突副本）';
-        final links = (localSnap['linkedLedgerIds'] as List? ?? const [])
-            .map((e) => e.toString())
-            .toList();
-        final planned = plan(draft);
-        final copyId = _save(null, planned, linkedLedgerIds: links);
-        createdCopyId = copyId;
-        final copyDetail = detail(copyId);
-        final copyOpId = _id('op_copy');
+      } else if (origMethod.isNotEmpty) {
+        final resOpId = _id('op_res');
+        final retryArgs = Json.of(origArgs);
+        if (retryArgs.containsKey('operationId')) {
+          retryArgs['operationId'] = resOpId;
+        }
+        final baseVer =
+            (remoteSnap?['version'] as int?) ??
+            _currentEntityVersion(entityType, entityId);
+        if (retryArgs.containsKey('expectedVersion') && baseVer != null) {
+          retryArgs['expectedVersion'] = baseVer;
+        }
+        if (origMethod == '_syncPendingSettle') {
+          retryArgs['force'] = true;
+        }
+        final applied = _syncApplyRemoteChange({
+          'opId': resOpId,
+          'method': origMethod,
+          'args': retryArgs,
+          'entityType': entityType,
+          'entityId': entityId,
+        });
         db.execute(
           '''INSERT OR IGNORE INTO sync_outbox(op_id,method,args_json,entity_type,entity_id,local_snapshot,created_at)
              VALUES(?,?,?,?,?,?,?)''',
           [
-            copyOpId,
-            '_syncTxCommit',
-            jsonEncode({
-              'operationId': copyOpId,
-              'id': copyId,
-              'isEdit': false,
-              'draft': copyDetail['draft'],
-              'linkedLedgerIds': copyDetail['linkedLedgerIds'] ?? const <String>[],
-            }),
-            'transaction',
-            copyId,
-            jsonEncode(copyDetail),
+            resOpId,
+            origMethod,
+            jsonEncode(retryArgs),
+            entityType,
+            entityId,
+            jsonEncode(applied),
             now,
           ],
         );
       }
+    } else if (resolution == 'keep_both') {
+      if (entityType != 'transaction' || localSnap == null) {
+        _fail('NOT_EDITABLE', '该类型冲突仅支持选择「保留本机」或「采用云端」');
+      }
+      final draft = Json.of(_obj(localSnap['draft']));
+      draft.remove('id');
+      final note = (draft['note'] as String? ?? '').trim();
+      draft['note'] = note.isEmpty ? '冲突保留副本' : '$note（冲突副本）';
+      final links = (localSnap['linkedLedgerIds'] as List? ?? const [])
+          .map((e) => e.toString())
+          .toList();
+      final planned = plan(draft, historical: true);
+      final copyId = _save(null, planned, linkedLedgerIds: links);
+      createdCopyId = copyId;
+      final copyDetail = detail(copyId);
+      final copyOpId = _id('op_copy');
+      db.execute(
+        '''INSERT OR IGNORE INTO sync_outbox(op_id,method,args_json,entity_type,entity_id,local_snapshot,created_at)
+           VALUES(?,?,?,?,?,?,?)''',
+        [
+          copyOpId,
+          '_syncTxCommit',
+          jsonEncode({
+            'operationId': copyOpId,
+            'id': copyId,
+            'isEdit': false,
+            'draft': copyDetail['draft'],
+            'linkedLedgerIds': copyDetail['linkedLedgerIds'] ?? const <String>[],
+          }),
+          'transaction',
+          copyId,
+          jsonEncode(copyDetail),
+          now,
+        ],
+      );
     }
 
     db.execute(
@@ -687,6 +901,72 @@ extension _SyncEngine on _Store {
     );
   }
 
+  int _reconcileMergedStateTransitions(_Tables tables) {
+    var updated = 0;
+    for (final row in tables['pending'] ?? const <Json>[]) {
+      final id = row['id'];
+      if (id is! String || id.isEmpty) continue;
+      if (row['state'] != 'settled' || row['posted'] != id) continue;
+      final existing = rows(
+        'SELECT version,state,posted FROM pending WHERE id=?',
+        [id],
+      ).firstOrNull;
+      if (existing == null || existing['state'] != 'pending') continue;
+      if (rows('SELECT 1 FROM transactions WHERE id=?', [id]).isEmpty) {
+        continue;
+      }
+      final existingVer = (existing['version'] as num?)?.toInt() ?? 1;
+      final incomingVer = (row['version'] as num?)?.toInt() ?? existingVer + 1;
+      final nextVer = incomingVer > existingVer ? incomingVer : existingVer + 1;
+      db.execute(
+        "UPDATE pending SET state='settled',posted=id,version=?,modified_at=? WHERE id=?",
+        [nextVer, row['modified_at'] ?? now, id],
+      );
+      updated++;
+    }
+    const openOccStates = {'scheduled', 'reminder', 'pending'};
+    const closedOccStates = {'posted', 'skipped', 'matched'};
+    for (final row in tables['schedule_occurrences'] ?? const <Json>[]) {
+      final id = row['id'];
+      final nextState = row['state'];
+      if (id is! String || id.isEmpty || !closedOccStates.contains(nextState)) {
+        continue;
+      }
+      final existing = rows(
+        'SELECT version,state FROM schedule_occurrences WHERE id=?',
+        [id],
+      ).firstOrNull;
+      if (existing == null || !openOccStates.contains(existing['state'])) {
+        continue;
+      }
+      final txId = row['tx'];
+      if (txId is String &&
+          txId.isNotEmpty &&
+          rows('SELECT 1 FROM transactions WHERE id=?', [txId]).isEmpty) {
+        continue;
+      }
+      final existingVer = (existing['version'] as num?)?.toInt() ?? 1;
+      final incomingVer = (row['version'] as num?)?.toInt() ?? existingVer + 1;
+      final nextVer = incomingVer > existingVer ? incomingVer : existingVer + 1;
+      db.execute(
+        '''UPDATE schedule_occurrences
+           SET state=?,draft=?,reason=?,version=?,tx=?,terms=?
+           WHERE id=?''',
+        [
+          nextState,
+          row['draft'],
+          row['reason'],
+          nextVer,
+          txId,
+          row['terms'] ?? '{}',
+          id,
+        ],
+      );
+      updated++;
+    }
+    return updated;
+  }
+
   Json _syncMergeSnapshot(Json p) {
     final raw = Map<String, dynamic>.from(p['snapshot'] as Map);
     final tables = <String, List<Json>>{
@@ -701,12 +981,19 @@ extension _SyncEngine on _Store {
     _applyingRemoteSync = true;
     try {
       final res = _merge(tables, errors);
+      final reconciled = _reconcileMergedStateTransitions(tables);
       if (errors.isNotEmpty) {
         // Fallback: if row-level conflicts exist during merge, skip conflicting rows cleanly.
         return {
-          'added': res['added'],
+          'added': (res['added'] as int) + reconciled,
           'skipped': (res['skipped'] as int) + errors.length,
           'errors': errors,
+        };
+      }
+      if (reconciled > 0) {
+        return {
+          'added': (res['added'] as int) + reconciled,
+          'skipped': res['skipped'],
         };
       }
       return res;
@@ -856,7 +1143,48 @@ extension _SyncEngine on _Store {
         [a['id'], a['wallet'] ?? id, a['currency'], a['opening'], a['since_day']],
       );
     }
+    for (final raw in (snapshot['pockets'] as List? ?? const [])) {
+      if (raw is! Map) continue;
+      final pk = _obj(raw);
+      db.execute(
+        '''INSERT OR IGNORE INTO wallet_pockets(wallet,currency,opening,since_day)
+        VALUES(?,?,?,?)''',
+        [pk['wallet'] ?? id, pk['currency'], pk['opening'], pk['since_day']],
+      );
+    }
     return {'id': id, 'restored': true};
+  }
+
+  void _syncRestoreTxAncillary(String txId, Json item) {
+    for (final raw in (item['pending'] as List? ?? const [])) {
+      if (raw is! Map) continue;
+      final m = _obj(raw);
+      db.execute(
+        '''INSERT OR REPLACE INTO pending(id,version,state,account,category,ordered_us,draft,estimate,modified_at,posted,ledger)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?)''',
+        [
+          m['id'],
+          m['version'],
+          m['state'],
+          m['account'],
+          m['category'],
+          m['ordered_us'],
+          m['draft'],
+          m['estimate'],
+          m['modified_at'],
+          m['posted'] ?? txId,
+          m['ledger'] ?? 'ledger_daily',
+        ],
+      );
+    }
+    for (final raw in (item['csvImports'] as List? ?? const [])) {
+      if (raw is! Map) continue;
+      final m = _obj(raw);
+      db.execute(
+        'INSERT OR IGNORE INTO csv_imports(fingerprint,tx) VALUES(?,?)',
+        [m['fingerprint'], m['tx'] ?? txId],
+      );
+    }
   }
 
   Json _syncApplyUndoTransactionState(Json item) {
@@ -892,12 +1220,14 @@ extension _SyncEngine on _Store {
           'UPDATE transactions SET deleted=1,version=?,modified_at=? WHERE id=?',
           [version, now, savedId],
         );
+        _syncRestoreTxAncillary(savedId, item);
         return {'id': id, 'deleted': true, 'recreated': true};
       }
       db.execute(
         'UPDATE transactions SET deleted=1,version=?,modified_at=? WHERE id=?',
         [version, now, id],
       );
+      _syncRestoreTxAncillary(id, item);
       return {'id': id, 'deleted': true};
     }
     final draft = _obj(item['draft']);
@@ -917,6 +1247,7 @@ extension _SyncEngine on _Store {
         savedId,
       ]);
     }
+    _syncRestoreTxAncillary(savedId, item);
     return detail(savedId);
   }
 
@@ -1055,6 +1386,479 @@ extension _SyncEngine on _Store {
       if (method == '_syncApplyUndo') {
         return _syncApplyUndo(args);
       }
+      if (method == '_syncImportRollback') {
+        final removed = _optionalMap(args['removed']) ?? const <String, dynamic>{};
+        var deletedCount = 0;
+        // 1. Remove leaf/dependent tables referencing transactions first.
+        for (final table in [
+          'csv_imports',
+          'schedule_occurrences',
+          'subscriptions',
+          'schedules',
+          'pending',
+        ]) {
+          final entries = removed[table];
+          if (entries is! List) continue;
+          for (final raw in entries) {
+            if (raw is! Map) continue;
+            final keyMap = _obj(raw);
+            if (keyMap.isEmpty) continue;
+            final where = keyMap.keys.map((k) => '$k=?').join(' AND ');
+            db.execute('SAVEPOINT sp_rb');
+            try {
+              db.execute('DELETE FROM $table WHERE $where', keyMap.values.toList());
+              deletedCount++;
+            } catch (_) {
+              db.execute('ROLLBACK TO sp_rb');
+            } finally {
+              db.execute('RELEASE sp_rb');
+            }
+          }
+        }
+        // 2. Purge rolled-back transactions (child refunds first, then parents).
+        final txEntries = removed['transactions'];
+        if (txEntries is List) {
+          final ids = [
+            for (final raw in txEntries)
+              if (raw is Map && raw['id'] is String) raw['id'] as String,
+          ];
+          final childTxs = <String>[];
+          final parentTxs = <String>[];
+          for (final id in ids) {
+            final row = rows(
+              'SELECT parent FROM transactions WHERE id=?',
+              [id],
+            ).firstOrNull;
+            if (row == null) continue;
+            if (row['parent'] != null) {
+              childTxs.add(id);
+            } else {
+              parentTxs.add(id);
+            }
+          }
+          for (final id in [...childTxs, ...parentTxs]) {
+            if (rows('SELECT 1 FROM transactions WHERE parent=? LIMIT 1', [id])
+                .isNotEmpty) {
+              continue;
+            }
+            if (rows('SELECT 1 FROM transactions WHERE id=?', [id]).isEmpty) {
+              continue;
+            }
+            _purgeTxRow(id);
+            deletedCount++;
+          }
+        }
+        // 3. Remove remaining catalog rows in reverse dependency order, skipping any in-use rows.
+        for (final table in [
+          'templates',
+          'categories',
+          'payment_channel_wallets',
+          'payment_channels',
+          'wallet_pockets',
+          'accounts',
+          'wallets',
+          'ledgers',
+          'rates',
+          'currencies',
+        ]) {
+          final entries = removed[table];
+          if (entries is! List) continue;
+          for (final raw in entries) {
+            if (raw is! Map) continue;
+            final keyMap = _obj(raw);
+            if (keyMap.isEmpty) continue;
+            final where = keyMap.keys.map((k) => '$k=?').join(' AND ');
+            db.execute('SAVEPOINT sp_rb');
+            try {
+              db.execute('DELETE FROM $table WHERE $where', keyMap.values.toList());
+              deletedCount++;
+            } catch (_) {
+              db.execute('ROLLBACK TO sp_rb');
+            } finally {
+              db.execute('RELEASE sp_rb');
+            }
+          }
+        }
+        return {'rolledBack': true, 'deletedCount': deletedCount};
+      }
+      if (method == '_syncLinkAll') {
+        final target = _req(args, 'targetLedgerId');
+        final linked = args['linked'] == true;
+        final ids = (args['ids'] as List? ?? const [])
+            .map((e) => e.toString())
+            .where((e) => e.isNotEmpty)
+            .toList();
+        var affected = 0;
+        if (rows('SELECT 1 FROM ledgers WHERE id=?', [target]).isNotEmpty) {
+          for (final id in ids) {
+            final row = rows(
+              'SELECT ledger,deleted,version FROM transactions WHERE id=?',
+              [id],
+            ).firstOrNull;
+            if (row == null || row['deleted'] == 1 || row['ledger'] == target) {
+              continue;
+            }
+            final exists = rows(
+              'SELECT 1 FROM transaction_ledgers WHERE tx=? AND ledger=? AND is_primary=0',
+              [id, target],
+            ).isNotEmpty;
+            if (linked && !exists) {
+              db.execute(
+                'INSERT OR IGNORE INTO transaction_ledgers(tx,ledger,is_primary) VALUES(?,?,0)',
+                [id, target],
+              );
+              db.execute(
+                'UPDATE transactions SET version=version+1,modified_at=? WHERE id=?',
+                [now, id],
+              );
+              affected++;
+            } else if (!linked && exists) {
+              db.execute(
+                'DELETE FROM transaction_ledgers WHERE tx=? AND ledger=? AND is_primary=0',
+                [id, target],
+              );
+              db.execute(
+                'UPDATE transactions SET version=version+1,modified_at=? WHERE id=?',
+                [now, id],
+              );
+              affected++;
+            }
+          }
+        }
+        return {'applied': true, 'affectedCount': affected};
+      }
+      if (method == '_syncScheduleState') {
+        final id = _req(args, 'id');
+        final s = _obj(args['schedule']);
+        final existing = rows(
+          'SELECT * FROM schedules WHERE id=?',
+          [id],
+        ).firstOrNull;
+        if (existing != null && args['expectedVersion'] != null) {
+          _checkVersion(
+            {'expectedVersion': args['expectedVersion']},
+            existing['version'] as int,
+          );
+        }
+        if (existing == null) {
+          db.execute(
+            '''INSERT INTO schedules(id,name,start_date,rule,draft,mode,state,version,paused_at,ledger,category,source,destination,currency)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+            [
+              id,
+              s['name'],
+              s['start_date'],
+              s['rule'],
+              s['draft'],
+              s['mode'],
+              s['state'],
+              (s['version'] as num?)?.toInt() ?? 1,
+              s['paused_at'],
+              s['ledger'],
+              s['category'],
+              s['source'],
+              s['destination'],
+              s['currency'],
+            ],
+          );
+        } else {
+          db.execute(
+            '''UPDATE schedules
+            SET name=?,start_date=?,rule=?,draft=?,mode=?,state=?,version=version+1,paused_at=?,
+                ledger=?,category=?,source=?,destination=?,currency=?
+            WHERE id=?''',
+            [
+              s['name'],
+              s['start_date'],
+              s['rule'],
+              s['draft'],
+              s['mode'],
+              s['state'],
+              s['paused_at'],
+              s['ledger'],
+              s['category'],
+              s['source'],
+              s['destination'],
+              s['currency'],
+              id,
+            ],
+          );
+        }
+        final incomingOccs = (args['occurrences'] as List? ?? const [])
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+        final incomingIds = {
+          for (final o in incomingOccs)
+            if (o['id'] is String) o['id'] as String,
+        };
+        for (final existingOcc in rows(
+          "SELECT id FROM schedule_occurrences WHERE schedule_id=? AND state='scheduled'",
+          [id],
+        )) {
+          final oid = existingOcc['id'] as String;
+          if (!incomingIds.contains(oid)) {
+            db.execute('DELETE FROM schedule_occurrences WHERE id=?', [oid]);
+          }
+        }
+        for (final o in incomingOccs) {
+          final oid = o['id'];
+          if (oid is! String || oid.isEmpty) continue;
+          final state = (o['state'] ?? '').toString();
+          if (o['tx'] != null) continue; // posted/matched rows are managed by _syncOccurrenceOp / syncDue
+          final cur = rows(
+            'SELECT state FROM schedule_occurrences WHERE id=?',
+            [oid],
+          ).firstOrNull;
+          if (cur != null &&
+              (cur['state'] == 'posted' || cur['state'] == 'matched')) {
+            continue;
+          }
+          db.execute(
+            '''INSERT INTO schedule_occurrences(id,schedule_id,scheduled_date,state,draft,reason,version,tx,terms)
+            VALUES(?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(id) DO UPDATE SET
+            state=excluded.state,draft=excluded.draft,reason=excluded.reason,
+            version=excluded.version,terms=excluded.terms''',
+            [
+              oid,
+              id,
+              o['scheduled_date'],
+              state,
+              o['draft'],
+              o['reason'],
+              o['version'],
+              null,
+              o['terms'] ?? '{}',
+            ],
+          );
+        }
+        return _bySchedule(id);
+      }
+      if (method == '_syncOccurrenceOp') {
+        final occId = _req(args, 'occurrenceId');
+        final action = (args['action'] ?? '').toString();
+        final occRow = _obj(args['occurrence']);
+        final createdTx = _optionalMap(args['createdTx']);
+        final existing = rows(
+          'SELECT * FROM schedule_occurrences WHERE id=?',
+          [occId],
+        ).firstOrNull;
+        if (existing != null) {
+          final st = existing['state'];
+          if (st == 'posted' || st == 'matched') {
+            if (createdTx != null && existing['tx'] == createdTx['id']) {
+              return {'occurrenceId': occId, 'status': st, 'applied': true};
+            }
+            if (action == 'matchTransaction' &&
+                occRow['tx'] != null &&
+                existing['tx'] == occRow['tx']) {
+              return {'occurrenceId': occId, 'status': st, 'applied': true};
+            }
+            _fail('OCCURRENCE_ALREADY_POSTED', '本期已在另一台设备入账', {
+              'transactionId': existing['tx'],
+            });
+          }
+          if (st == 'skipped') {
+            if (action == 'skip') {
+              return {'occurrenceId': occId, 'status': 'skipped', 'applied': true};
+            }
+            _fail('NOT_EDITABLE', '本期已在另一台设备跳过');
+          }
+          if (args['expectedVersion'] != null) {
+            _checkVersion(
+              {'expectedVersion': args['expectedVersion']},
+              existing['version'] as int,
+            );
+          }
+        }
+        if (createdTx != null) {
+          final txId = _req(createdTx, 'id');
+          if (rows('SELECT 1 FROM transactions WHERE id=?', [txId]).isEmpty) {
+            final draft = _obj(createdTx['draft']);
+            final links = (createdTx['linkedLedgerIds'] as List? ?? const [])
+                .map((e) => e.toString())
+                .toList();
+            final planned = plan(
+              {...draft, 'linkedLedgerIds': links},
+              historical: true,
+            );
+            _save(null, planned, pendingId: txId, linkedLedgerIds: links);
+          }
+        }
+        final txRef = occRow['tx']?.toString();
+        if (txRef != null &&
+            txRef.isNotEmpty &&
+            rows('SELECT 1 FROM transactions WHERE id=?', [txRef]).isEmpty) {
+          _fail('NOT_FOUND', '匹配的目标交易不存在');
+        }
+        final nextVer = existing == null
+            ? ((occRow['version'] as num?)?.toInt() ?? 1)
+            : (existing['version'] as int) + 1;
+        db.execute(
+          '''INSERT INTO schedule_occurrences(id,schedule_id,scheduled_date,state,draft,reason,version,tx,terms)
+          VALUES(?,?,?,?,?,?,?,?,?)
+          ON CONFLICT(id) DO UPDATE SET
+          state=excluded.state,draft=excluded.draft,reason=excluded.reason,
+          version=excluded.version,tx=excluded.tx,terms=excluded.terms''',
+          [
+            occId,
+            occRow['schedule_id'],
+            occRow['scheduled_date'],
+            occRow['state'],
+            occRow['draft'],
+            occRow['reason'],
+            nextVer,
+            occRow['tx'],
+            occRow['terms'] ?? '{}',
+          ],
+        );
+        return {
+          'occurrenceId': occId,
+          'status': occRow['state'],
+          'version': nextVer,
+          'transactionId': occRow['tx'],
+          'applied': true,
+        };
+      }
+      if (method == '_syncPendingSave') {
+        final id = _req(args, 'id');
+        final isCreate = args['isCreate'] == true;
+        final row = _obj(args['row']);
+        final existing = rows(
+          'SELECT * FROM pending WHERE id=?',
+          [id],
+        ).firstOrNull;
+        if (isCreate) {
+          if (existing != null) return pendingDetail(id);
+          db.execute(
+            '''INSERT INTO pending(id,version,state,account,category,ordered_us,draft,estimate,modified_at,posted,ledger)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?)''',
+            [
+              id,
+              (row['version'] as num?)?.toInt() ?? 1,
+              row['state'] ?? 'pending',
+              row['account'],
+              row['category'],
+              row['ordered_us'],
+              row['draft'],
+              row['estimate'],
+              row['modified_at'] ?? now,
+              row['posted'],
+              row['ledger'] ?? 'ledger_daily',
+            ],
+          );
+          return pendingDetail(id);
+        }
+        if (existing == null) {
+          db.execute(
+            '''INSERT INTO pending(id,version,state,account,category,ordered_us,draft,estimate,modified_at,posted,ledger)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?)''',
+            [
+              id,
+              (row['version'] as num?)?.toInt() ?? 1,
+              row['state'] ?? 'pending',
+              row['account'],
+              row['category'],
+              row['ordered_us'],
+              row['draft'],
+              row['estimate'],
+              row['modified_at'] ?? now,
+              row['posted'],
+              row['ledger'] ?? 'ledger_daily',
+            ],
+          );
+          return pendingDetail(id);
+        }
+        if (existing['state'] == 'settled' && row['state'] != 'settled') {
+          _fail('PENDING_CLOSED', '该待扣款已在另一台设备确认实扣');
+        }
+        if (args['expectedVersion'] != null) {
+          _checkVersion(
+            {'expectedVersion': args['expectedVersion']},
+            existing['version'] as int,
+          );
+        }
+        db.execute(
+          '''UPDATE pending
+          SET version=version+1,state=?,account=?,category=?,ordered_us=?,draft=?,estimate=?,modified_at=?,posted=?,ledger=?
+          WHERE id=?''',
+          [
+            row['state'],
+            row['account'],
+            row['category'],
+            row['ordered_us'],
+            row['draft'],
+            row['estimate'],
+            row['modified_at'] ?? now,
+            row['posted'],
+            row['ledger'] ?? 'ledger_daily',
+            id,
+          ],
+        );
+        return pendingDetail(id);
+      }
+      if (method == '_syncPendingSettle') {
+        final id = _req(args, 'id');
+        final draft = _obj(args['draft']);
+        final links = (args['linkedLedgerIds'] as List? ?? const [])
+            .map((e) => e.toString())
+            .toList();
+        final pendingRow = _obj(args['pending']);
+        final existingPending = rows(
+          'SELECT * FROM pending WHERE id=?',
+          [id],
+        ).firstOrNull;
+        final existingTx = rows(
+          'SELECT * FROM transactions WHERE id=?',
+          [id],
+        ).firstOrNull;
+        if (existingPending != null) {
+          if (existingPending['state'] == 'settled') {
+            _fail('PENDING_CLOSED', '该待扣款已在另一台设备确认实扣');
+          }
+          if (existingPending['state'] == 'cancelled' && args['force'] != true) {
+            _fail('PENDING_CLOSED', '该待扣款已在另一台设备取消');
+          }
+          if (args['expectedVersion'] != null) {
+            _checkVersion(
+              {'expectedVersion': args['expectedVersion']},
+              existingPending['version'] as int,
+            );
+          }
+        }
+        if (existingTx == null) {
+          final planned = plan(
+            {...draft, 'linkedLedgerIds': links},
+            historical: true,
+          );
+          _save(null, planned, pendingId: id, linkedLedgerIds: links);
+        }
+        if (existingPending != null) {
+          db.execute(
+            "UPDATE pending SET state='settled',posted=id,version=version+1,modified_at=? WHERE id=?",
+            [pendingRow['modified_at'] ?? now, id],
+          );
+        } else {
+          db.execute(
+            '''INSERT INTO pending(id,version,state,account,category,ordered_us,draft,estimate,modified_at,posted,ledger)
+            VALUES(?,?,'settled',?,?,?,?,?,?,?,?)''',
+            [
+              id,
+              (pendingRow['version'] as num?)?.toInt() ?? 2,
+              pendingRow['account'],
+              pendingRow['category'],
+              pendingRow['ordered_us'],
+              pendingRow['draft'],
+              pendingRow['estimate'],
+              pendingRow['modified_at'] ?? now,
+              id,
+              pendingRow['ledger'] ?? 'ledger_daily',
+            ],
+          );
+        }
+        return {...detail(id), 'pending': pendingDetail(id)};
+      }
       if (method == '_syncTxCommit') {
         final txId = _req(args, 'id');
         final isEdit = args['isEdit'] == true;
@@ -1084,6 +1888,7 @@ extension _SyncEngine on _Store {
         }
         final planned = plan(
           {...draft, 'linkedLedgerIds': links},
+          historical: true,
           old: isEdit ? existing : null,
         );
         final savedId = _save(

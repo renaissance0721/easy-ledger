@@ -183,7 +183,7 @@ class EasyLedgerSyncServer {
         _sendJson(req, 200, {
           'ok': true,
           'service': 'easy-ledger-sync',
-          'version': '0.4.15',
+          'version': '0.4.16',
           'dbVersion': 8,
           'baselineEpoch': _baselineEpoch,
           'latestSeq': _latestSeq,
@@ -627,7 +627,10 @@ class EasyLedgerSyncServer {
       try {
         Json effectiveArgs = args;
         Json result;
-        if (stripSubscriptionsOnMerge && method.startsWith('subscriptions.')) {
+        if (stripSubscriptionsOnMerge &&
+            (method.startsWith('subscriptions.') ||
+                (method == '_syncOccurrenceOp' &&
+                    args['isSubscription'] == true))) {
           result = const {'ignored': true, 'reason': 'subscriptions_disabled'};
         } else {
           if (stripSubscriptionsOnMerge &&
@@ -675,6 +678,24 @@ class EasyLedgerSyncServer {
         if (entityType == 'transaction' && entityId.isNotEmpty) {
           try {
             remoteSnap = await _ledger.call('transactions.detail', {
+              'id': entityId,
+            });
+          } catch (_) {}
+        } else if (entityType == 'pending' && entityId.isNotEmpty) {
+          try {
+            remoteSnap = await _ledger.call('pending.detail', {
+              'id': entityId,
+            });
+          } catch (_) {}
+        } else if (entityType == 'wallets' && entityId.isNotEmpty) {
+          try {
+            remoteSnap = await _ledger.call('wallets.detail', {
+              'id': entityId,
+            });
+          } catch (_) {}
+        } else if (entityType == 'schedules' && entityId.isNotEmpty) {
+          try {
+            remoteSnap = await _ledger.call('schedules.detail', {
               'id': entityId,
             });
           } catch (_) {}

@@ -498,4 +498,59 @@ void main() {
     expect((withArch['items'] as List).length, 1);
     expect((withArch['items'] as List).first['archived'], true);
   });
+
+  test('startup self-heals pending row stuck in pending state when settlement transaction already exists', () async {
+    final dir = Directory.systemTemp.createTempSync('el-pending-heal-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final dbPath = p.join(dir.path, 'heal.sqlite');
+
+    final db1 = await EasyLedger.open(path: dbPath, today: '2026-12-19');
+    final bank = await db1.call('wallets.save', {
+      'operationId': EasyLedger.operationId(),
+      'name': '招行卡',
+      'type': 'bank',
+      'opening': {'currency': 'CNY', 'amount': '500.00'},
+      'openingDate': '2026-12-01',
+    });
+    final pending = await db1.call('pending.create', {
+      'operationId': EasyLedger.operationId(),
+      'fromAccountId': bank['accountId'],
+      'categoryId': 'cat_food',
+      'orderedAt': '2026-12-19T09:00:00+08:00',
+      'estimatedPaid': {'currency': 'CNY', 'amount': '80.00'},
+      'note': '异常未同步状态的待扣款',
+    });
+    final pv = await db1.call('pending.previewSettlement', {
+      'id': pending['id'],
+      'expectedVersion': 1,
+      'settledAt': '2026-12-19T12:00:00+08:00',
+      'paid': {'currency': 'CNY', 'amount': '80.00'},
+    });
+    await db1.call('pending.settle', {
+      'id': pending['id'],
+      'expectedVersion': 1,
+      'previewId': pv['previewId'],
+      'operationId': EasyLedger.operationId(),
+    });
+    await db1.close();
+
+    // Simulate legacy _syncMergeSnapshot corruption: transaction exists, pending row reverted to pending.
+    final raw = sqlite3.open(dbPath);
+    raw.execute(
+      "UPDATE pending SET state='pending', posted=NULL WHERE id=?",
+      [pending['id']],
+    );
+    raw.close();
+
+    // Reopen: startup repair must heal pending row back to settled!
+    final db2 = await EasyLedger.open(path: dbPath, today: '2026-12-19');
+    addTearDown(db2.close);
+    expect((await db2.call('pending.list', {'status': 'pending'}))['totalCount'], 0);
+    expect((await db2.call('pending.list', {'status': 'settled'}))['totalCount'], 1);
+    final detail = await db2.call('pending.detail', {'id': pending['id']});
+    expect(detail['status'], 'settled');
+    expect(detail['transactionId'], pending['id']);
+    expect((await db2.call('wallets.list'))['pendingCount'], 0);
+    expect((await db2.call('wallets.list'))['balance']['amount'], '420.00');
+  });
 }

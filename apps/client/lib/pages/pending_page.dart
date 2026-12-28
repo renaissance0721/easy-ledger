@@ -35,6 +35,7 @@ class _PendingPageState extends State<PendingPage> {
   Object? _error;
   int _lastRev = -1;
   String? _lastLedgerId;
+  int _loadSeq = 0;
 
   @override
   void didChangeDependencies() {
@@ -50,6 +51,7 @@ class _PendingPageState extends State<PendingPage> {
   Future<void> _load() async {
     final ctrl = LedgerScope.of(context);
     if (!ctrl.isReady) return;
+    final seq = ++_loadSeq;
     setState(() {
       _loading = true;
       _error = null;
@@ -66,14 +68,14 @@ class _PendingPageState extends State<PendingPage> {
           ledgerId: ctrl.activeLedgerId,
         ),
       ]);
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       setState(() {
         _items = results[0] as List<PendingOrder>;
         _summary = results[1] as PendingSummary;
         _loading = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       setState(() {
         _error = e;
         _loading = false;

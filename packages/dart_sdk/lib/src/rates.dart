@@ -214,7 +214,7 @@ extension _Rates on _Store {
     }
     final date = p['date'] == null ? today : _req(p, 'date');
     _day(date);
-    if (date.compareTo(today) > 0) _invalid('date');
+    if (!_applyingRemoteSync && date.compareTo(today) > 0) _invalid('date');
     if (method == 'rates.deleteManual') {
       db.execute(
         "DELETE FROM rates WHERE code=? AND day=? AND source='manual'",

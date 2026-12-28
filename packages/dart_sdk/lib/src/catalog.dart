@@ -290,7 +290,9 @@ extension _Catalog on _Store {
         : _minorForCurrency(p['opening'], digits, signed: !prepaid, zero: true);
     final since = (p['openingDate'] ?? today) as String;
     _day(since);
-    if (since.compareTo(today) > 0) _invalid('openingDate');
+    if (!_applyingRemoteSync && since.compareTo(today) > 0) {
+      _invalid('openingDate');
+    }
     final existing = rows(
       'SELECT * FROM wallet_pockets WHERE wallet=? AND currency=?',
       [walletId, code],
@@ -739,7 +741,9 @@ extension _Catalog on _Store {
           : _minor(data['opening'], signed: !prepaid, zero: true);
       final since = (data['openingDate'] ?? today) as String;
       _day(since);
-      if (since.compareTo(today) > 0) _invalid('openingDate');
+      if (!_applyingRemoteSync && since.compareTo(today) > 0) {
+        _invalid('openingDate');
+      }
       if (!create) {
         db.execute('UPDATE accounts SET opening=?,since_day=? WHERE wallet=?', [
           opening,

@@ -942,4 +942,514 @@ Legacy Sub,CNY,15.00,服务,Monthly,2026-12-20,,,招行卡,,legacy
       );
     }
   });
+
+  test('pending create, update, cancel/reopen, settle and undo sync cleanly without resurrecting settled items', () async {
+    final bank = await devA.call('wallets.save', {
+      'operationId': EasyLedger.operationId(),
+      'name': '招行主卡',
+      'type': 'bank',
+      'opening': {'currency': 'CNY', 'amount': '1000.00'},
+      'openingDate': '2026-12-01',
+    });
+    final account = bank['accountId'] as String;
+
+    // 1) Pending order created BEFORE sync bind (same ID on both devices after bootstrap)
+    final preBindPending = await devA.call('pending.create', {
+      'operationId': EasyLedger.operationId(),
+      'fromAccountId': account,
+      'categoryId': 'cat_food',
+      'orderedAt': '2026-12-18T12:00:00+08:00',
+      'estimatedPaid': {'currency': 'CNY', 'amount': '60.00'},
+      'note': '绑定前待扣款',
+    });
+    final preId = preBindPending['id'] as String;
+
+    const keyA = 'pending-key-device-a';
+    const keyB = 'pending-key-device-b';
+    final pvA = await devA.call('sync.bindPreview', {
+      'serverUrl': server.baseUrl,
+      'secret': masterSecret,
+      'deviceName': 'Pending Dev A',
+      'platform': 'windows',
+    });
+    await devA.call('sync.bindConfirm', {
+      'serverUrl': server.baseUrl,
+      'deviceId': pvA['deviceId'],
+      'deviceName': 'Pending Dev A',
+      'deviceToken': pvA['deviceToken'],
+      'mode': 'upload_local',
+      'credentialKey': keyA,
+    });
+    final pvB = await devB.call('sync.bindPreview', {
+      'serverUrl': server.baseUrl,
+      'secret': masterSecret,
+      'deviceName': 'Pending Dev B',
+      'platform': 'android',
+    });
+    await devB.call('sync.bindConfirm', {
+      'serverUrl': server.baseUrl,
+      'deviceId': pvB['deviceId'],
+      'deviceName': 'Pending Dev B',
+      'deviceToken': pvB['deviceToken'],
+      'mode': 'use_remote',
+      'credentialKey': keyB,
+    });
+
+    // Settle pre-bind pending on Device A -> sync -> MUST disappear from pending list on BOTH devices!
+    final prePv = await devA.call('pending.previewSettlement', {
+      'id': preId,
+      'expectedVersion': 1,
+      'settledAt': '2026-12-19T10:00:00+08:00',
+      'paid': {'currency': 'CNY', 'amount': '62.00'},
+    });
+    final preSettled = await devA.call('pending.settle', {
+      'id': preId,
+      'expectedVersion': 1,
+      'previewId': prePv['previewId'],
+      'operationId': EasyLedger.operationId(),
+    });
+    expect(preSettled['pending']['status'], 'settled');
+    expect((await devA.call('sync.run', {'credentialKey': keyA}))['conflictCount'], 0);
+    expect((await devB.call('sync.run', {'credentialKey': keyB}))['conflictCount'], 0);
+
+    for (final d in [devA, devB]) {
+      expect((await d.call('pending.list', {'status': 'pending'}))['totalCount'], 0);
+      expect((await d.call('pending.list', {'status': 'settled'}))['totalCount'], 1);
+      expect((await d.call('pending.summary'))['pendingCount'], 0);
+      expect((await d.call('wallets.list'))['balance']['amount'], '938.00');
+      expect((await d.call('wallets.list'))['pendingCount'], 0);
+    }
+
+    // 2) Pending order created AFTER sync bind (foreign currency USD using local manual rate)
+    await devA.call('rates.save', {
+      'operationId': EasyLedger.operationId(),
+      'code': 'USD',
+      'date': '2026-12-19',
+      'rate': '7.20',
+    });
+    final postBindPending = await devA.call('pending.create', {
+      'operationId': EasyLedger.operationId(),
+      'fromAccountId': account,
+      'categoryId': 'cat_food',
+      'orderedAt': '2026-12-19T11:00:00+08:00',
+      'originalMoney': {'currency': 'USD', 'amount': '10.00'},
+      'note': '外币待扣款',
+    });
+    final postId = postBindPending['id'] as String;
+    expect(postBindPending['estimatedPaid']['amount'], '72.00');
+
+    expect((await devA.call('sync.run', {'credentialKey': keyA}))['conflictCount'], 0);
+    expect((await devB.call('sync.run', {'credentialKey': keyB}))['conflictCount'], 0);
+
+    // Device B must receive the EXACT same ID and estimate without duplicates!
+    final listB1 = await devB.call('pending.list', {'status': 'pending'});
+    expect(listB1['totalCount'], 1);
+    final itemB1 = (listB1['items'] as List).single as Map;
+    expect(itemB1['id'], postId);
+    expect(itemB1['estimatedPaid']['amount'], '72.00');
+
+    // Update, cancel, reopen on Device A -> sync cleanly to Device B
+    final updated = await devA.call('pending.update', {
+      'operationId': EasyLedger.operationId(),
+      'id': postId,
+      'expectedVersion': 1,
+      'note': '外币待扣款-已改备注',
+    });
+    final cancelled = await devA.call('pending.cancel', {
+      'operationId': EasyLedger.operationId(),
+      'id': postId,
+      'expectedVersion': updated['version'],
+    });
+    final reopened = await devA.call('pending.reopen', {
+      'operationId': EasyLedger.operationId(),
+      'id': postId,
+      'expectedVersion': cancelled['version'],
+    });
+    expect((await devA.call('sync.run', {'credentialKey': keyA}))['conflictCount'], 0);
+    expect((await devB.call('sync.run', {'credentialKey': keyB}))['conflictCount'], 0);
+
+    final detailB = await devB.call('pending.detail', {'id': postId});
+    expect(detailB['status'], 'pending');
+    expect(detailB['note'], '外币待扣款-已改备注');
+
+    // 3) Settle post-bind pending on Device A -> sync -> MUST disappear from pending list on BOTH devices!
+    final postPv = await devA.call('pending.previewSettlement', {
+      'id': postId,
+      'expectedVersion': reopened['version'],
+      'settledAt': '2026-12-19T14:00:00+08:00',
+      'paid': {'currency': 'CNY', 'amount': '73.50'},
+    });
+    final postSettled = await devA.call('pending.settle', {
+      'id': postId,
+      'expectedVersion': reopened['version'],
+      'previewId': postPv['previewId'],
+      'operationId': EasyLedger.operationId(),
+    });
+    expect((await devA.call('sync.run', {'credentialKey': keyA}))['conflictCount'], 0);
+    expect((await devB.call('sync.run', {'credentialKey': keyB}))['conflictCount'], 0);
+
+    for (final d in [devA, devB]) {
+      expect((await d.call('pending.list', {'status': 'pending'}))['totalCount'], 0);
+      expect((await d.call('pending.list', {'status': 'settled'}))['totalCount'], 2);
+      expect((await d.call('pending.summary'))['pendingCount'], 0);
+      expect((await d.call('wallets.list'))['balance']['amount'], '864.50');
+    }
+
+    // 4) Undo settlement on Device A -> sync -> returns to pending on BOTH devices -> settle again -> settled on BOTH!
+    await devA.call('operations.undo', {
+      'operationId': EasyLedger.operationId(),
+      'undoOperationId': postSettled['undoOperationId'],
+    });
+    expect((await devA.call('sync.run', {'credentialKey': keyA}))['conflictCount'], 0);
+    expect((await devB.call('sync.run', {'credentialKey': keyB}))['conflictCount'], 0);
+
+    for (final d in [devA, devB]) {
+      expect((await d.call('pending.list', {'status': 'pending'}))['totalCount'], 1);
+      expect((await d.call('wallets.list'))['balance']['amount'], '938.00');
+    }
+
+    final restoredA = await devA.call('pending.detail', {'id': postId});
+    final rePv = await devA.call('pending.previewSettlement', {
+      'id': postId,
+      'expectedVersion': restoredA['version'],
+      'settledAt': '2026-12-19T15:00:00+08:00',
+      'paid': {'currency': 'CNY', 'amount': '71.00'},
+    });
+    await devA.call('pending.settle', {
+      'id': postId,
+      'expectedVersion': restoredA['version'],
+      'previewId': rePv['previewId'],
+      'operationId': EasyLedger.operationId(),
+    });
+    expect((await devA.call('sync.run', {'credentialKey': keyA}))['conflictCount'], 0);
+    expect((await devB.call('sync.run', {'credentialKey': keyB}))['conflictCount'], 0);
+
+    for (final d in [devA, devB]) {
+      expect((await d.call('pending.list', {'status': 'pending'}))['totalCount'], 0);
+      expect((await d.call('pending.list', {'status': 'settled'}))['totalCount'], 2);
+      expect((await d.call('wallets.list'))['balance']['amount'], '867.00');
+    }
+  });
+
+  test('import.rollback, occurrence execute/skip/match, undo purge pockets/pending, setLinkAll, non-tx conflict & timezone replay sync cleanly', () async {
+    final bank = await devA.call('wallets.save', {
+      'operationId': EasyLedger.operationId(),
+      'name': '招行主卡',
+      'type': 'bank',
+      'opening': {'currency': 'CNY', 'amount': '1000.00'},
+      'openingDate': '2026-12-01',
+    });
+    final account = bank['accountId'] as String;
+    final baseTx = await addTx(devA, account, '50.00', '原有消费');
+
+    const keyA = 'audit-key-a';
+    const keyB = 'audit-key-b';
+    final pvA = await devA.call('sync.bindPreview', {
+      'serverUrl': server.baseUrl,
+      'secret': masterSecret,
+      'deviceName': 'Audit Dev A',
+      'platform': 'windows',
+    });
+    await devA.call('sync.bindConfirm', {
+      'serverUrl': server.baseUrl,
+      'deviceId': pvA['deviceId'],
+      'deviceName': 'Audit Dev A',
+      'deviceToken': pvA['deviceToken'],
+      'mode': 'upload_local',
+      'credentialKey': keyA,
+    });
+    final pvB = await devB.call('sync.bindPreview', {
+      'serverUrl': server.baseUrl,
+      'secret': masterSecret,
+      'deviceName': 'Audit Dev B',
+      'platform': 'android',
+    });
+    await devB.call('sync.bindConfirm', {
+      'serverUrl': server.baseUrl,
+      'deviceId': pvB['deviceId'],
+      'deviceName': 'Audit Dev B',
+      'deviceToken': pvB['deviceToken'],
+      'mode': 'use_remote',
+      'credentialKey': keyB,
+    });
+
+    // 1) import.commitCsv -> sync -> import.rollback -> sync -> MUST NOT resurrect!
+    const csv = '''date,type,amount,accountId,categoryId,note
+2026-12-18,expense,25.00,招行主卡,cat_food,导入餐费1
+2026-12-18,expense,15.00,招行主卡,cat_food,导入餐费2
+''';
+    final impPv = await devA.call('import.previewCsv', {'csv': csv});
+    expect(impPv['canCommit'], true);
+    final impCommit = await devA.call('import.commitCsv', {
+      'operationId': EasyLedger.operationId(),
+      'previewId': impPv['previewId'],
+    });
+    expect((await devA.call('sync.run', {'credentialKey': keyA}))['conflictCount'], 0);
+    expect((await devB.call('sync.run', {'credentialKey': keyB}))['conflictCount'], 0);
+    expect((await devB.call('transactions.search'))['totalCount'], 3);
+    expect((await devB.call('wallets.list'))['balance']['amount'], '910.00');
+
+    await devA.call('import.rollback', {
+      'operationId': EasyLedger.operationId(),
+      'importOperationId': impCommit['importOperationId'],
+    });
+    expect((await devA.call('sync.run', {'credentialKey': keyA}))['conflictCount'], 0);
+    expect((await devB.call('sync.run', {'credentialKey': keyB}))['conflictCount'], 0);
+    for (final d in [devA, devB]) {
+      expect((await d.call('transactions.search'))['totalCount'], 1);
+      expect((await d.call('wallets.list'))['balance']['amount'], '950.00');
+    }
+
+    // 2) schedules.execute / schedules.skip / schedules.pause / schedules.resume sync cleanly
+    final sch = await devA.call('schedules.save', {
+      'operationId': EasyLedger.operationId(),
+      'name': '每日咖啡',
+      'startDate': '2026-12-18',
+      'mode': 'pending_confirmation',
+      'rule': {'frequency': 'daily', 'interval': 1},
+      'draft': {
+        'type': 'expense',
+        'fromAccountId': account,
+        'categoryId': 'cat_food',
+        'paid': {'currency': 'CNY', 'amount': '20.00'},
+        'ledgerId': 'ledger_daily',
+      },
+    });
+    await devA.call('schedules.syncDue', {
+      'operationId': EasyLedger.operationId(),
+      'asOfDate': '2026-12-19',
+    });
+    expect((await devA.call('sync.run', {'credentialKey': keyA}))['conflictCount'], 0);
+    expect((await devB.call('sync.run', {'credentialKey': keyB}))['conflictCount'], 0);
+
+    final occsA = ((await devA.call('schedules.occurrences', {
+      'scheduleId': sch['id'],
+      'startDate': '2026-12-18',
+      'endDateExclusive': '2026-12-20',
+    }))['items'] as List).cast<Map>();
+    expect(occsA.length, 2);
+    final occ18 = occsA.firstWhere((o) => o['scheduledDate'] == '2026-12-18');
+    final occ19 = occsA.firstWhere((o) => o['scheduledDate'] == '2026-12-19');
+
+    await devA.call('schedules.execute', {
+      'operationId': EasyLedger.operationId(),
+      'occurrenceId': occ18['occurrenceId'],
+      'expectedVersion': occ18['version'],
+    });
+    await devA.call('schedules.skip', {
+      'operationId': EasyLedger.operationId(),
+      'occurrenceId': occ19['occurrenceId'],
+      'expectedVersion': occ19['version'],
+    });
+    expect((await devA.call('sync.run', {'credentialKey': keyA}))['conflictCount'], 0);
+    expect((await devB.call('sync.run', {'credentialKey': keyB}))['conflictCount'], 0);
+
+    for (final d in [devA, devB]) {
+      final list = ((await d.call('schedules.occurrences', {
+        'scheduleId': sch['id'],
+        'startDate': '2026-12-18',
+        'endDateExclusive': '2026-12-20',
+      }))['items'] as List).cast<Map>();
+      expect(list.firstWhere((o) => o['scheduledDate'] == '2026-12-18')['status'], 'posted');
+      expect(list.firstWhere((o) => o['scheduledDate'] == '2026-12-19')['status'], 'skipped');
+      expect((await d.call('wallets.list'))['balance']['amount'], '930.00');
+    }
+
+    // 3) Undo wallets.purge restores foreign wallet_pockets across devices
+    final fxWallet = await devA.call('wallets.save', {
+      'operationId': EasyLedger.operationId(),
+      'name': '多币卡',
+      'type': 'bank',
+      'opening': {'currency': 'CNY', 'amount': '0.00'},
+      'openingDate': '2026-12-01',
+    });
+    final fxWithUsd = await devA.call('wallets.savePocket', {
+      'operationId': EasyLedger.operationId(),
+      'walletId': fxWallet['id'],
+      'expectedVersion': fxWallet['version'],
+      'currency': 'USD',
+      'opening': '100.00',
+      'openingDate': '2026-12-01',
+    });
+    expect((await devA.call('sync.run', {'credentialKey': keyA}))['conflictCount'], 0);
+    expect((await devB.call('sync.run', {'credentialKey': keyB}))['conflictCount'], 0);
+
+    final delW = await devA.call('wallets.delete', {
+      'operationId': EasyLedger.operationId(),
+      'id': fxWallet['id'],
+      'expectedVersion': fxWithUsd['version'],
+    });
+    final purgeW = await devA.call('wallets.purge', {
+      'operationId': EasyLedger.operationId(),
+      'id': fxWallet['id'],
+      'expectedVersion': delW['version'],
+    });
+    await devA.call('operations.undo', {
+      'operationId': EasyLedger.operationId(),
+      'undoOperationId': purgeW['undoOperationId'],
+    });
+    expect((await devA.call('sync.run', {'credentialKey': keyA}))['conflictCount'], 0);
+    expect((await devB.call('sync.run', {'credentialKey': keyB}))['conflictCount'], 0);
+    final restoredWalletB = await devB.call('wallets.detail', {'id': fxWallet['id']});
+    final pocketsB = (restoredWalletB['pockets'] as List).cast<Map>();
+    expect(pocketsB.any((pk) => pk['currency'] == 'USD' && pk['balance']['amount'] == '100.00'), true);
+
+    // 4) Undo transactions.purge on a settled-pending tx restores the pending row across devices
+    final pend = await devA.call('pending.create', {
+      'operationId': EasyLedger.operationId(),
+      'fromAccountId': account,
+      'categoryId': 'cat_food',
+      'orderedAt': '2026-12-19T08:00:00+08:00',
+      'estimatedPaid': {'currency': 'CNY', 'amount': '30.00'},
+      'note': '实扣后清理再撤销',
+    });
+    final pPv = await devA.call('pending.previewSettlement', {
+      'id': pend['id'],
+      'expectedVersion': 1,
+      'settledAt': '2026-12-19T09:00:00+08:00',
+      'paid': {'currency': 'CNY', 'amount': '30.00'},
+    });
+    final settledTx = await devA.call('pending.settle', {
+      'id': pend['id'],
+      'expectedVersion': 1,
+      'previewId': pPv['previewId'],
+      'operationId': EasyLedger.operationId(),
+    });
+    final delTx = await devA.call('transactions.delete', {
+      'operationId': EasyLedger.operationId(),
+      'id': settledTx['id'],
+      'expectedVersion': settledTx['version'],
+    });
+    final purgeTx = await devA.call('transactions.purge', {
+      'operationId': EasyLedger.operationId(),
+      'id': settledTx['id'],
+      'expectedVersion': delTx['version'],
+    });
+    await devA.call('operations.undo', {
+      'operationId': EasyLedger.operationId(),
+      'undoOperationId': purgeTx['undoOperationId'],
+    });
+    expect((await devA.call('sync.run', {'credentialKey': keyA}))['conflictCount'], 0);
+    expect((await devB.call('sync.run', {'credentialKey': keyB}))['conflictCount'], 0);
+    final settledPendingB = await devB.call('pending.detail', {'id': pend['id']});
+    expect(settledPendingB['status'], 'settled');
+    expect(settledPendingB['transactionId'], pend['id']);
+
+    // 5) ledgers.setLinkAll syncs exact affected IDs cleanly with concurrent writes
+    final ledger2 = await devA.call('ledgers.save', {
+      'operationId': EasyLedger.operationId(),
+      'name': '旅行账本',
+    });
+    expect((await devA.call('sync.run', {'credentialKey': keyA}))['conflictCount'], 0);
+    expect((await devB.call('sync.run', {'credentialKey': keyB}))['conflictCount'], 0);
+
+    await devA.call('ledgers.setLinkAll', {
+      'operationId': EasyLedger.operationId(),
+      'sourceLedgerId': 'ledger_daily',
+      'targetLedgerId': ledger2['id'],
+      'linked': true,
+    });
+    final concTxB = await addTx(devB, account, '10.00', '并发新增不关联');
+    expect((await devA.call('sync.run', {'credentialKey': keyA}))['conflictCount'], 0);
+    expect((await devB.call('sync.run', {'credentialKey': keyB}))['conflictCount'], 0);
+    expect((await devA.call('sync.run', {'credentialKey': keyA}))['conflictCount'], 0);
+
+    final baseDetailB = await devB.call('transactions.detail', {'id': baseTx['id']});
+    expect((baseDetailB['linkedLedgerIds'] as List), contains(ledger2['id']));
+    final concDetailA = await devA.call('transactions.detail', {'id': concTxB['id']});
+    expect((concDetailA['linkedLedgerIds'] as List), isEmpty);
+
+    // 6) Non-transaction conflict resolution (wallet keep_local pushes override to server & other device)
+    final wA0 = await devA.call('wallets.detail', {'id': bank['id']});
+    final wB0 = await devB.call('wallets.detail', {'id': bank['id']});
+    await devA.call('wallets.save', {
+      'operationId': EasyLedger.operationId(),
+      'id': bank['id'],
+      'expectedVersion': wA0['version'],
+      'name': '招行A改名',
+    });
+    await devB.call('wallets.save', {
+      'operationId': EasyLedger.operationId(),
+      'id': bank['id'],
+      'expectedVersion': wB0['version'],
+      'name': '招行B改名',
+    });
+    expect((await devA.call('sync.run', {'credentialKey': keyA}))['conflictCount'], 0);
+    final conflictSyncB = await devB.call('sync.run', {'credentialKey': keyB});
+    expect(conflictSyncB['conflictCount'], 1);
+    final conflictsB = ((await devB.call('sync.conflicts.list'))['items'] as List).cast<Map>();
+    expect(conflictsB.length, 1);
+    await expectLater(
+      devB.call('sync.conflicts.resolve', {
+        'conflictId': conflictsB.single['id'],
+        'resolution': 'keep_both',
+      }),
+      throwsA(isA<LedgerException>().having((e) => e.code, 'code', 'NOT_EDITABLE')),
+    );
+    await devB.call('sync.conflicts.resolve', {
+      'conflictId': conflictsB.single['id'],
+      'resolution': 'keep_local',
+    });
+    expect((await devB.call('sync.run', {'credentialKey': keyB}))['conflictCount'], 0);
+    expect((await devA.call('sync.run', {'credentialKey': keyA}))['conflictCount'], 0);
+    expect((await devA.call('wallets.detail', {'id': bank['id']}))['name'], '招行B改名');
+    expect((await devB.call('wallets.detail', {'id': bank['id']}))['name'], '招行B改名');
+
+    // 7) Archived category + client date ahead of server today replay cleanly
+    final tempCat = await devA.call('categories.save', {
+      'operationId': EasyLedger.operationId(),
+      'name': '临时分类',
+      'kind': 'expense',
+    });
+    expect((await devA.call('sync.run', {'credentialKey': keyA}))['conflictCount'], 0);
+    expect((await devB.call('sync.run', {'credentialKey': keyB}))['conflictCount'], 0);
+
+    // Device B archives category while Device A (ahead by 1 day) records an expense in it
+    await devB.call('categories.archive', {
+      'operationId': EasyLedger.operationId(),
+      'id': tempCat['id'],
+      'expectedVersion': tempCat['version'],
+      'archived': true,
+    });
+    expect((await devB.call('sync.run', {'credentialKey': keyB}))['conflictCount'], 0);
+
+    final devAhead = await EasyLedger.open(
+      path: p.join(tempDir.path, 'device_ahead.sqlite'),
+      today: '2026-12-20',
+    );
+    addTearDown(devAhead.close);
+    final pvAhead = await devAhead.call('sync.bindPreview', {
+      'serverUrl': server.baseUrl,
+      'secret': masterSecret,
+      'deviceName': 'Ahead TZ Dev',
+      'platform': 'android',
+    });
+    await devAhead.call('sync.bindConfirm', {
+      'serverUrl': server.baseUrl,
+      'deviceId': pvAhead['deviceId'],
+      'deviceName': 'Ahead TZ Dev',
+      'deviceToken': pvAhead['deviceToken'],
+      'mode': 'use_remote',
+      'credentialKey': 'ahead-key',
+    });
+    // Offline expense on devA using archived cat, and expense on devAhead dated 2026-12-20 (server today is 2026-12-19)
+    await addTx(devA, account, '12.00', '离线归档分类消费', categoryId: tempCat['id'] as String);
+    final pvTomorrow = await devAhead.call('transactions.preview', {
+      'type': 'expense',
+      'fromAccountId': account,
+      'categoryId': 'cat_food',
+      'paid': {'currency': 'CNY', 'amount': '8.00'},
+      'occurredAt': '2026-12-20T01:00:00+09:00',
+      'ledgerId': 'ledger_daily',
+      'note': '快时区凌晨消费',
+    });
+    await devAhead.call('transactions.commit', {
+      'operationId': EasyLedger.operationId(),
+      'previewId': pvTomorrow['previewId'],
+    });
+    expect((await devA.call('sync.run', {'credentialKey': keyA}))['conflictCount'], 0);
+    expect((await devAhead.call('sync.run', {'credentialKey': 'ahead-key'}))['conflictCount'], 0);
+    expect((await devB.call('sync.run', {'credentialKey': keyB}))['conflictCount'], 0);
+    expect((await devB.call('wallets.list'))['balance']['amount'], '900.00');
+  });
 }
