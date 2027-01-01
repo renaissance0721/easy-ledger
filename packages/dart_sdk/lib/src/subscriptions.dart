@@ -438,8 +438,8 @@ extension _Subscriptions on _Store {
       final paidTotal = one(
         '''SELECT COALESCE(SUM(t.principal),0) AS total FROM schedule_occurrences o
            JOIN transactions t ON t.id=o.tx
-           WHERE o.schedule_id=? AND t.deleted=0 AND t.business_day<=?''',
-        [s['id'], today],
+           WHERE o.schedule_id=? AND t.deleted=0''',
+        [s['id']],
       )['total'] as int;
       final startDay = _day((meta['startDate'] ?? today) as String);
       final endDay = _day(
@@ -708,8 +708,8 @@ extension _Subscriptions on _Store {
       historical +=
           one(
                 '''SELECT COALESCE(SUM(t.principal),0) AS total FROM schedule_occurrences o JOIN transactions t ON t.id=o.tx
-        WHERE o.schedule_id=? AND t.deleted=0 AND t.business_day<=?''',
-                [s['id'], asOf],
+        WHERE o.schedule_id=? AND t.deleted=0''',
+                [s['id']],
               )['total']
               as int;
       if (!['active', 'trial'].contains(item['status'])) continue;

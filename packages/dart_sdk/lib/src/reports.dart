@@ -574,7 +574,7 @@ extension _Reports on _Store {
     return search({
       ...p,
       'startDate': _date(r.start),
-      'endDateExclusive': _date(r.cut),
+      'endDateExclusive': _date(r.end),
     });
   }
 
@@ -583,13 +583,23 @@ extension _Reports on _Store {
     final filters = {
       ...p,
       'startDate': _date(range.start),
-      'endDateExclusive': _date(range.cut),
+      'endDateExclusive': _date(range.end),
     };
     final list = _matching(filters);
+    var effectiveCut = range.cut;
+    for (final r in list) {
+      final nextDay = _day(r['business_day'] as String).add(
+        const Duration(days: 1),
+      );
+      if (nextDay.isAfter(effectiveCut)) {
+        effectiveCut = nextDay.isAfter(range.end) ? range.end : nextDay;
+      }
+    }
+    final effectiveDays = effectiveCut.difference(range.start).inDays;
     final view = p['view'] ?? 'cash';
     String avg(String key) {
       final value = list.fold<int>(0, (n, r) => n + (r[key] as int));
-      final days = range.days;
+      final days = effectiveDays;
       return _fmt(
         days == 0 ? 0 : value.sign * ((value.abs() + days ~/ 2) ~/ days),
       );
@@ -601,7 +611,7 @@ extension _Reports on _Store {
       'startDate': _date(range.start),
       'endDateExclusive': _date(range.end),
       'asOfDate': p['asOfDate'] ?? today,
-      'elapsedDays': range.days,
+      'elapsedDays': effectiveDays,
       'dailyAvgExpense': avg('expense'),
       'dailyAvgIncome': avg('income'),
       'unconvertedCount': 0,
@@ -627,7 +637,7 @@ extension _Reports on _Store {
       final points = <Json>[];
       for (
         var d = range.start;
-        d.isBefore(range.cut);
+        d.isBefore(effectiveCut);
         d = hour
             ? d.add(const Duration(hours: 1))
             : month
@@ -670,7 +680,7 @@ extension _Reports on _Store {
       for (final line in rows(
         '''SELECT i.* FROM report_items i JOIN transactions t ON t.id=i.tx
        WHERE i.view=? AND t.business_day>=? AND t.business_day<?''',
-        [view, _date(range.start), _date(range.cut)],
+        [view, _date(range.start), _date(range.end)],
       )) {
         var id = line['category'] as String;
         if (!selected.contains(line['tx']) || !matches(id)) continue;
@@ -818,7 +828,6 @@ extension _Reports on _Store {
     final history = search({
       'view': opts['view'],
       if (ledgerId != null && ledgerId != 'all') 'ledgerId': ledgerId,
-      'endDateExclusive': _date(_day(today).add(const Duration(days: 1))),
       'limit': 5,
     });
     return {

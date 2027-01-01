@@ -214,6 +214,9 @@ extension _Rates on _Store {
     }
     final date = p['date'] == null ? today : _req(p, 'date');
     _day(date);
+    final lookupDate = date.compareTo(today) > 0 ? today : date;
+    if (method == '_lookup') return {'code': code, 'date': lookupDate};
+    if (method == 'rates.get') return {'quote': _quote(code, lookupDate)};
     if (!_applyingRemoteSync && date.compareTo(today) > 0) _invalid('date');
     if (method == 'rates.deleteManual') {
       db.execute(
@@ -222,8 +225,6 @@ extension _Rates on _Store {
       );
       return {'code': code, 'date': date, 'quote': _quote(code, date)};
     }
-    if (method == '_lookup') return {'code': code, 'date': date};
-    if (method == 'rates.get') return {'quote': _quote(code, date)};
     final rate = _rate(_req(p, 'rate'));
     final source = method == '_cacheRate' ? 'frankfurter' : 'manual';
     final fetched = now;

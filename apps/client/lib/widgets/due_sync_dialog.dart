@@ -338,14 +338,12 @@ class _ExecuteOccurrenceModalState extends State<ExecuteOccurrenceModal> {
   }
 
   Future<void> _pickDate() async {
-    final ctrl = LedgerScope.of(context);
-    final today = LedgerFormat.parseYmd(ctrl.effectiveToday);
     final cur = LedgerFormat.parseYmd(_date);
     final picked = await showDatePicker(
       context: context,
-      initialDate: cur.isAfter(today) ? today : cur,
+      initialDate: cur,
       firstDate: DateTime(2000),
-      lastDate: today,
+      lastDate: DateTime(2035),
       locale: const Locale('zh', 'CN'),
     );
     if (picked != null && mounted) {
@@ -356,13 +354,9 @@ class _ExecuteOccurrenceModalState extends State<ExecuteOccurrenceModal> {
   Future<void> _submit() async {
     if (_saving) return;
     final ctrl = LedgerScope.of(context);
-    // Clamp date if user executes an upcoming occurrence early (must be <= effectiveToday).
-    final effectiveDate = _date.compareTo(ctrl.effectiveToday) > 0
-        ? ctrl.effectiveToday
-        : _date;
 
     final extra = <String, dynamic>{
-      'date': effectiveDate,
+      'date': _date,
       if (_noteCtrl.text.trim().isNotEmpty) 'note': _noteCtrl.text.trim(),
     };
     final amt = _cnyCtrl.text.trim();
@@ -439,7 +433,7 @@ class _ExecuteOccurrenceModalState extends State<ExecuteOccurrenceModal> {
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Text(
-                  '计划日在未来，提前入账将自动记在 ${ctrl.effectiveToday}。',
+                  '所选入账日在未来，将按 $_date 记账；如需记在今天，可点下方修改日期。',
                   style: TextStyle(fontSize: 12, color: lc.warning),
                 ),
               ),
@@ -454,7 +448,7 @@ class _ExecuteOccurrenceModalState extends State<ExecuteOccurrenceModal> {
               ),
               leading: const Icon(Icons.event_rounded, size: 19),
               title: const Text('实际记账日期'),
-              subtitle: Text(isFuture ? ctrl.effectiveToday : _date),
+              subtitle: Text(_date),
               trailing: const Icon(Icons.edit_calendar_rounded, size: 18),
               onTap: _pickDate,
             ),

@@ -664,8 +664,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.textContaining(AppInfo.displayVersion), findsOneWidget);
-    expect(AppInfo.displayVersion, 'v0.4.17');
-    expect(AppInfo.fullVersion, 'v0.4.17+27');
+    expect(AppInfo.displayVersion, 'v0.4.18');
+    expect(AppInfo.fullVersion, 'v0.4.18+28');
     await tester.tap(find.text('更多选项'));
     await _settleIsolate(tester);
     await tester.ensureVisible(find.text('显示 AI 入口占位'));

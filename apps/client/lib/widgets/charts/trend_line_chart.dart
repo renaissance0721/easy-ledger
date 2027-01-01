@@ -81,7 +81,7 @@ class _TrendLineChartState extends State<TrendLineChart> {
         height: 190,
         child: Center(
           child: Text(
-            '当前周期暂无已过日期数据（未来周期留空）',
+            '当前周期暂无收支数据',
             style: TextStyle(color: lc.textSecondary, fontSize: 13),
           ),
         ),
