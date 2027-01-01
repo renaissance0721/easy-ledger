@@ -384,6 +384,23 @@ extension _SyncEngine on _Store {
       entityType = 'pending';
       entityId = id;
       localSnapshot = reply;
+    } else if (method == 'transactions.convertToPending') {
+      final id = (reply['id'] ?? args['id'] ?? '').toString();
+      if (id.isEmpty) return;
+      final pendingRow =
+          rows('SELECT * FROM pending WHERE id=?', [id]).firstOrNull;
+      if (pendingRow == null) return;
+      syncMethod = '_syncConvertToPending';
+      syncArgs = {
+        'operationId': opId,
+        'id': id,
+        if (args['expectedVersion'] != null)
+          'expectedVersion': args['expectedVersion'],
+        'pending': pendingRow,
+      };
+      entityType = 'pending';
+      entityId = id;
+      localSnapshot = reply;
     } else if (method == 'import.commitZip' ||
         method == 'import.commitCsv' ||
         method == 'subscriptions.importCsvCommit') {
@@ -619,7 +636,8 @@ extension _SyncEngine on _Store {
         if (retryArgs.containsKey('expectedVersion') && baseVer != null) {
           retryArgs['expectedVersion'] = baseVer;
         }
-        if (origMethod == '_syncPendingSettle') {
+        if (origMethod == '_syncPendingSettle' ||
+            origMethod == '_syncConvertToPending') {
           retryArgs['force'] = true;
         }
         final applied = _syncApplyRemoteChange({
@@ -1254,6 +1272,12 @@ extension _SyncEngine on _Store {
   Json _syncApplyUndo(Json args) {
     final kind = (args['kind'] ?? '').toString();
     if (kind == 'transactions') {
+      for (final rawId in (args['deletePendingIds'] as List? ?? const [])) {
+        final pid = rawId.toString();
+        if (pid.isNotEmpty) {
+          db.execute('DELETE FROM pending WHERE id=?', [pid]);
+        }
+      }
       var count = 0;
       for (final raw in (args['items'] as List? ?? const [])) {
         if (raw is Map) {
@@ -1858,6 +1882,54 @@ extension _SyncEngine on _Store {
           );
         }
         return {...detail(id), 'pending': pendingDetail(id)};
+      }
+      if (method == '_syncConvertToPending') {
+        final id = _req(args, 'id');
+        final pendingRow = _obj(args['pending']);
+        final existingTx = rows(
+          'SELECT * FROM transactions WHERE id=?',
+          [id],
+        ).firstOrNull;
+        if (existingTx != null) {
+          if (args['expectedVersion'] != null && args['force'] != true) {
+            _checkVersion(
+              {'expectedVersion': args['expectedVersion']},
+              existingTx['version'] as int,
+            );
+          }
+          if (rows(
+            'SELECT 1 FROM transactions WHERE parent=? AND deleted=0 LIMIT 1',
+            [id],
+          ).isNotEmpty) {
+            _fail('DEPENDENT_RECORDS', '请先处理关联退款');
+          }
+          db.execute(
+            "UPDATE pending SET state='pending',posted=NULL WHERE posted=?",
+            [id],
+          );
+          _purgeTxRow(id);
+        }
+        db.execute(
+          '''INSERT INTO pending(id,version,state,account,category,ordered_us,draft,estimate,modified_at,posted,ledger)
+          VALUES(?,?,'pending',?,?,?,?,?,?,NULL,?)
+          ON CONFLICT(id) DO UPDATE SET
+          version=excluded.version,state='pending',account=excluded.account,
+          category=excluded.category,ordered_us=excluded.ordered_us,draft=excluded.draft,
+          estimate=excluded.estimate,modified_at=excluded.modified_at,
+          posted=NULL,ledger=excluded.ledger''',
+          [
+            id,
+            (pendingRow['version'] as num?)?.toInt() ?? 1,
+            pendingRow['account'],
+            pendingRow['category'],
+            pendingRow['ordered_us'],
+            pendingRow['draft'],
+            pendingRow['estimate'],
+            pendingRow['modified_at'] ?? now,
+            pendingRow['ledger'] ?? 'ledger_daily',
+          ],
+        );
+        return pendingDetail(id);
       }
       if (method == '_syncTxCommit') {
         final txId = _req(args, 'id');

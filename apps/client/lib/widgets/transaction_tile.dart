@@ -71,16 +71,21 @@ class TransactionTile extends StatelessWidget {
     return Material(
       color:
           highlighted ? cs.primary.withValues(alpha: 0.08) : Colors.transparent,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: selectionMode ? BorderRadius.zero : BorderRadius.circular(12),
       child: InkWell(
         onTap: onTap,
         onLongPress: onLongPress,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius:
+            selectionMode ? BorderRadius.zero : BorderRadius.circular(12),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          padding: EdgeInsets.symmetric(
+            horizontal: selectionMode ? 12 : 14,
+            vertical: 12,
+          ),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            border: highlighted
+            borderRadius:
+                selectionMode ? BorderRadius.zero : BorderRadius.circular(12),
+            border: (!selectionMode && highlighted)
                 ? Border.all(color: cs.primary.withValues(alpha: 0.4))
                 : null,
           ),
@@ -90,9 +95,16 @@ class TransactionTile extends StatelessWidget {
                 Checkbox(
                   value: checked,
                   onChanged: (_) => onTap(),
-                  visualDensity: VisualDensity.compact,
+                  visualDensity: const VisualDensity(
+                    horizontal: -4,
+                    vertical: -4,
+                  ),
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(5),
+                  ),
                 ),
-                const SizedBox(width: 4),
+                const SizedBox(width: 8),
               ],
               Container(
                 width: 40,

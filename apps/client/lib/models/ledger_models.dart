@@ -580,10 +580,12 @@ class PendingOrder {
   final List<String> allowedActions;
   // Populated when settled:
   final String? transactionId;
+  final int? transactionVersion;
   final String? transactionStatus; // posted | deleted
   final MoneyValue? paid;
   final String? settledAt;
   final MoneyValue? difference;
+  final String? undoOperationId;
 
   const PendingOrder({
     required this.id,
@@ -601,10 +603,12 @@ class PendingOrder {
     this.estimatedPaid,
     this.quote,
     this.transactionId,
+    this.transactionVersion,
     this.transactionStatus,
     this.paid,
     this.settledAt,
     this.difference,
+    this.undoOperationId,
   });
 
   factory PendingOrder.fromJson(Json j) => PendingOrder(
@@ -625,10 +629,12 @@ class PendingOrder {
             .map((e) => e.toString())
             .toList(),
         transactionId: j['transactionId'] as String?,
+        transactionVersion: (j['transactionVersion'] as num?)?.toInt(),
         transactionStatus: j['transactionStatus'] as String?,
         paid: MoneyValue.maybeFromJson(j['paid']),
         settledAt: j['settledAt'] as String?,
         difference: MoneyValue.maybeFromJson(j['difference']),
+        undoOperationId: j['undoOperationId'] as String?,
       );
 
   bool can(String action) => allowedActions.contains(action);

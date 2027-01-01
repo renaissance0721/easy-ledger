@@ -14,6 +14,7 @@ extension _Pending on _Store {
       'modifiedAt': row['modified_at'],
       if (!open && row['posted'] != null) ...{
         'transactionId': row['posted'],
+        if (row['txVersion'] != null) 'transactionVersion': row['txVersion'],
         'transactionStatus': row['deleted'] == 1 ? 'deleted' : 'posted',
         'paid': _money(row['principal'] as int),
         'settledAt': _decode(row['postedDraft'])['occurredAt'],
@@ -30,12 +31,21 @@ extension _Pending on _Store {
                   d['originalMoney']['currency'] != 'CNY')
                 'refreshRate',
             ]
-          : <String>[],
+          : [
+              if (row['state'] == 'settled' &&
+                  row['posted'] != null &&
+                  row['deleted'] == 0 &&
+                  ((row['childRefundCount'] as num?) ?? 0) == 0 &&
+                  ((row['occCount'] as num?) ?? 0) == 0)
+                'unsettle',
+            ],
     };
   }
 
   static const _select =
-      '''SELECT h.*,t.deleted,t.principal,t.draft AS postedDraft
+      '''SELECT h.*,t.deleted,t.principal,t.version AS txVersion,t.draft AS postedDraft,
+      (SELECT COUNT(*) FROM transactions r WHERE r.parent=h.posted AND r.deleted=0) AS childRefundCount,
+      (SELECT COUNT(*) FROM schedule_occurrences o WHERE o.tx=h.posted) AS occCount
       FROM pending h LEFT JOIN transactions t ON t.id=h.posted''';
   Json pendingDetail(String id) =>
       _pendingView(one('$_select WHERE h.id=?', [id]));
@@ -311,6 +321,263 @@ extension _Pending on _Store {
     return {
       ...detail(id),
       'pending': pendingDetail(id),
+      'undoOperationId': p['operationId'],
+    };
+  }
+
+  Json convertToPending(Json p) {
+    const allowedKeys = {
+      'id',
+      'expectedVersion',
+      'operationId',
+      'fromAccountId',
+      'categoryId',
+      'ledgerId',
+      'orderedAt',
+      'note',
+      'originalMoney',
+      'estimatedPaid',
+      'rate',
+      'unpriced',
+    };
+    for (final key in p.keys) {
+      if (!allowedKeys.contains(key)) _invalid(key);
+    }
+    final id = _req(p, 'id');
+    final old = tx(id);
+    _checkVersion(p, old['version'] as int);
+    if (old['deleted'] == 1) _fail('NOT_EDITABLE', '已删除的交易不能转为待扣款');
+    if (old['kind'] != 'expense') _fail('NOT_EDITABLE', '仅普通支出交易可转为待扣款');
+    _checkChildren(id);
+    if (rows('SELECT 1 FROM schedule_occurrences WHERE tx=? LIMIT 1', [
+      id,
+    ]).isNotEmpty) {
+      _fail('NOT_EDITABLE', '关联周期计划的交易不能转为待扣款');
+    }
+    final txDraft = _decode(old['draft']);
+    final origSettleCur =
+        (txDraft['settleCurrency'] as String?)?.toUpperCase() ?? 'CNY';
+    if (origSettleCur != 'CNY' ||
+        rows('SELECT 1 FROM wallet_pocket_entries WHERE tx=? LIMIT 1', [
+          id,
+        ]).isNotEmpty) {
+      _fail('NOT_EDITABLE', '外币原币直扣交易暂不支持转为待扣款');
+    }
+
+    final existingPending = rows(
+      'SELECT * FROM pending WHERE id=?',
+      [id],
+    ).firstOrNull;
+    final hasOverrides = const {
+      'fromAccountId',
+      'categoryId',
+      'ledgerId',
+      'orderedAt',
+      'note',
+      'originalMoney',
+      'estimatedPaid',
+      'rate',
+      'unpriced',
+    }.any(p.containsKey);
+
+    late final String account;
+    late final String category;
+    late final String ledgerId;
+    late final int orderedUs;
+    late final Json pendingDraft;
+    int? estimate;
+
+    if (!hasOverrides &&
+        existingPending != null &&
+        existingPending['state'] == 'settled') {
+      final origPendingDraft = _decode(existingPending['draft']);
+      account = (existingPending['account'] as String?) ??
+          _req(txDraft, 'fromAccountId');
+      category = (txDraft['categoryId'] as String?) ??
+          (existingPending['category'] as String);
+      ledgerId = (old['ledger'] as String?) ??
+          (existingPending['ledger'] as String?) ??
+          'ledger_daily';
+      orderedUs = existingPending['ordered_us'] as int;
+      estimate = existingPending['estimate'] as int?;
+      pendingDraft = Json.of(origPendingDraft);
+      pendingDraft['fromAccountId'] = account;
+      pendingDraft['categoryId'] = category;
+      pendingDraft['ledgerId'] = ledgerId;
+      final latestNote = (txDraft['note'] as String?)?.trim();
+      if (latestNote != null && latestNote.isNotEmpty) {
+        pendingDraft['note'] = latestNote;
+      } else {
+        pendingDraft.remove('note');
+      }
+      _ledgerCheck(ledgerId);
+      _categoryCheck(category, 'expense');
+      if (_account(account, (pendingDraft['orderedAt'] as String).substring(0, 10))['prepaid'] ==
+          1) {
+        _invalid('fromAccountId', '待扣款需使用普通资金账户');
+      }
+    } else {
+      final existingDraft = existingPending == null
+          ? null
+          : _decode(existingPending['draft']);
+      final rawAccount = p.containsKey('fromAccountId')
+          ? p['fromAccountId']
+          : txDraft['fromAccountId'];
+      if (rawAccount is! String || rawAccount.trim().isEmpty) {
+        _invalid('fromAccountId', '待扣款需关联普通资金账户');
+      }
+      account = rawAccount.trim();
+      final rawCategory = p.containsKey('categoryId')
+          ? p['categoryId']
+          : txDraft['categoryId'];
+      if (rawCategory is! String || rawCategory.trim().isEmpty) {
+        _invalid('categoryId', '请选择支出分类');
+      }
+      category = rawCategory.trim();
+      final rawOrdered = p.containsKey('orderedAt')
+          ? p['orderedAt']
+          : (existingDraft?['orderedAt'] ?? txDraft['occurredAt']);
+      if (rawOrdered is! String || rawOrdered.trim().isEmpty) {
+        _invalid('orderedAt', '缺少下单时间');
+      }
+      final ordered = rawOrdered.trim();
+      final stamp = _timestamp(ordered);
+      final day = ordered.substring(0, 10);
+      if (day.compareTo(today) > 0) _invalid('orderedAt', '下单日期不能晚于今天');
+      if (_account(account, day)['prepaid'] == 1) {
+        _invalid('fromAccountId', '待扣款需使用普通资金账户');
+      }
+      ledgerId = (p['ledgerId'] as String?)?.trim().isNotEmpty == true
+          ? (p['ledgerId'] as String).trim()
+          : ((old['ledger'] as String?) ??
+              (txDraft['ledgerId'] as String?) ??
+              'ledger_daily');
+      _ledgerCheck(ledgerId);
+      _categoryCheck(category, 'expense');
+      orderedUs = stamp.microsecondsSinceEpoch;
+
+      final rawNote = p.containsKey('note') ? p['note'] : txDraft['note'];
+      final noteTrim = rawNote is String ? rawNote.trim() : '';
+      final d = <String, dynamic>{
+        'orderedAt': ordered,
+        'categoryId': category,
+        'fromAccountId': account,
+        'ledgerId': ledgerId,
+        if (noteTrim.isNotEmpty) 'note': noteTrim,
+      };
+      final rawOriginal = p.containsKey('originalMoney')
+          ? p['originalMoney']
+          : txDraft['originalMoney'];
+      final original = rawOriginal == null ? null : _original(rawOriginal);
+      d['originalMoney'] = original;
+
+      final hasPricingOverride = const {
+        'originalMoney',
+        'estimatedPaid',
+        'rate',
+        'unpriced',
+      }.any(p.containsKey);
+
+      if (!hasPricingOverride &&
+          existingPending != null &&
+          existingPending['state'] == 'settled') {
+        estimate = existingPending['estimate'] as int?;
+        d['originalMoney'] = existingDraft?['originalMoney'];
+        d['quote'] = existingDraft?['quote'];
+        d['estimatedPaid'] = estimate == null ? null : _money(estimate);
+      } else if (!hasPricingOverride) {
+        estimate = old['principal'] as int;
+        d['estimatedPaid'] = _money(estimate);
+        final fx = txDraft['fx'];
+        d['quote'] =
+            (fx is Map && fx['source'] != 'actual') ? Map<String, dynamic>.from(fx) : null;
+      } else if (p['estimatedPaid'] != null) {
+        if (p['rate'] != null || p['unpriced'] == true) {
+          _invalid('estimatedPaid');
+        }
+        estimate = _minor(p['estimatedPaid']);
+        d['quote'] = null;
+        d['estimatedPaid'] = _money(estimate);
+      } else if (p['unpriced'] == true || p['rate'] != null || original != null) {
+        if (original == null) {
+          _invalid('originalMoney', '请填写预计扣款或原币标价');
+        }
+        final price = _price(
+          original,
+          day,
+          rate: p['rate'] as String?,
+          unpriced: p['unpriced'] == true,
+        );
+        estimate = price.cents;
+        d['quote'] = price.quote;
+        d['estimatedPaid'] = estimate == null ? null : _money(estimate);
+      } else {
+        estimate = old['principal'] as int;
+        d['quote'] = null;
+        d['estimatedPaid'] = _money(estimate);
+      }
+      pendingDraft = d;
+    }
+
+    final txSnap = _snapshotPurgeTx(id);
+    final nextPendingVer = existingPending == null
+        ? 1
+        : (existingPending['version'] as int) + 1;
+    previous = {
+      'kind': 'convertToPending',
+      'tx': txSnap,
+      'hadPending': existingPending != null,
+      'pendingAfterVersion': nextPendingVer,
+    };
+
+    final affectedAccounts = _accounts(id);
+    final affectedPockets = _pockets(id);
+    // Clear pending.posted FK before deleting the transaction row.
+    if (existingPending != null) {
+      db.execute(
+        '''UPDATE pending SET state='pending',posted=NULL,version=?,
+        account=?,category=?,ordered_us=?,draft=?,estimate=?,modified_at=?,ledger=?
+        WHERE id=?''',
+        [
+          nextPendingVer,
+          account,
+          category,
+          orderedUs,
+          jsonEncode(pendingDraft),
+          estimate,
+          now,
+          ledgerId,
+          id,
+        ],
+      );
+    }
+    db.execute('DELETE FROM wallet_entries WHERE tx=?', [id]);
+    db.execute('DELETE FROM wallet_pocket_entries WHERE tx=?', [id]);
+    db.execute('DELETE FROM report_items WHERE tx=?', [id]);
+    db.execute('DELETE FROM transaction_ledgers WHERE tx=?', [id]);
+    db.execute('DELETE FROM csv_imports WHERE tx=?', [id]);
+    db.execute('DELETE FROM transactions WHERE id=?', [id]);
+    if (existingPending == null) {
+      db.execute(
+        '''INSERT INTO pending(id,version,state,account,category,ordered_us,draft,estimate,modified_at,posted,ledger)
+        VALUES(?,1,'pending',?,?,?,?,?,?,NULL,?)''',
+        [
+          id,
+          account,
+          category,
+          orderedUs,
+          jsonEncode(pendingDraft),
+          estimate,
+          now,
+          ledgerId,
+        ],
+      );
+    }
+    _checkBalances(affectedAccounts);
+    _checkPrepaidPockets(affectedPockets);
+    return {
+      ...pendingDetail(id),
+      'convertedFromTransactionId': id,
       'undoOperationId': p['operationId'],
     };
   }

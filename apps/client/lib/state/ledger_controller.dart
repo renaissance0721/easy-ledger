@@ -1032,6 +1032,22 @@ class LedgerController extends ChangeNotifier {
     return TransactionRecord.fromJson(raw);
   }
 
+  Future<PendingOrder> convertTransactionToPending({
+    required String id,
+    required int expectedVersion,
+    Json? overrides,
+    String? operationId,
+  }) async {
+    final raw = await ledger.call('transactions.convertToPending', {
+      'id': id,
+      'expectedVersion': expectedVersion,
+      'operationId': operationId ?? EasyLedger.operationId(),
+      ...?overrides,
+    });
+    await refreshAll();
+    return PendingOrder.fromJson(raw);
+  }
+
   /// Convenience wrapper for operations.undo with automatic refresh.
   Future<TransactionRecord> undoOperation(String undoOperationId) async {
     final res = await ledger.call('operations.undo', {

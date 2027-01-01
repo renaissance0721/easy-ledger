@@ -58,6 +58,8 @@ class _AdaptiveShellState extends State<AdaptiveShell>
   int _lastPrimaryIndex = 0;
   bool _initialDueSynced = false;
   bool _dueDialogShowing = false;
+  bool _txBatchSelectionActive = false;
+  VoidCallback? _exitTxBatchSelection;
 
   static bool _isPrimaryTab(AppRoute r) =>
       r == AppRoute.dashboard ||
@@ -267,7 +269,16 @@ class _AdaptiveShellState extends State<AdaptiveShell>
         TickerMode(
           enabled: isPrimary && _lastPrimaryIndex == 1,
           child: _mountedPrimaryTabs.contains(AppRoute.transactions)
-              ? TransactionsPage(onOpenNewTransaction: _openNewTransaction)
+              ? TransactionsPage(
+                  onOpenNewTransaction: _openNewTransaction,
+                  onSelectionModeChanged: (active, exitFn) {
+                    if (!mounted) return;
+                    setState(() {
+                      _txBatchSelectionActive = active;
+                      _exitTxBatchSelection = active ? exitFn : null;
+                    });
+                  },
+                )
               : const SizedBox.shrink(),
         ),
         TickerMode(
@@ -395,21 +406,32 @@ class _AdaptiveShellState extends State<AdaptiveShell>
 
     // Android / Mobile layout (Option B): Fixed Bottom Bar [首页 | 明细 | + | 统计 | 更多]
     // No floating FAB; "更多" is a full page pushing sub-routes with native back navigation.
+    // Hide the bottom nav bar while TransactionsPage is in batch selection mode so
+    // the batch action bar cleanly takes over the bottom slot without double-stacking.
+    final hideMobileBottomBar =
+        _route == AppRoute.transactions && _txBatchSelectionActive;
     return PopScope(
-      canPop: _route == AppRoute.dashboard,
+      canPop: _route == AppRoute.dashboard && !hideMobileBottomBar,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _route != AppRoute.dashboard) {
+        if (didPop) return;
+        if (hideMobileBottomBar) {
+          _exitTxBatchSelection?.call();
+          return;
+        }
+        if (_route != AppRoute.dashboard) {
           setState(() => _route = AppRoute.dashboard);
         }
       },
       child: Scaffold(
         body: _buildBody(isMobile: true),
-        bottomNavigationBar: _MobileBottomBar(
-          current: _route,
-          pendingCount: ctrl.pendingSummary.pendingCount,
-          onSelect: (r) => setState(() => _route = r),
-          onNewTransaction: _openNewTransaction,
-        ),
+        bottomNavigationBar: hideMobileBottomBar
+            ? null
+            : _MobileBottomBar(
+                current: _route,
+                pendingCount: ctrl.pendingSummary.pendingCount,
+                onSelect: (r) => setState(() => _route = r),
+                onNewTransaction: _openNewTransaction,
+              ),
       ),
     );
   }

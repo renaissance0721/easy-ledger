@@ -103,6 +103,22 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
       widget.editingTransaction?.isSettledFromPending == true;
   bool get _isForeign => _currencyCode != 'CNY';
 
+  bool _canTogglePending(LedgerController ctrl) {
+    if (_type != 'expense') return false;
+    final fromW = ctrl.walletByAccountId(_fromAccountId);
+    if (fromW?.prepaid == true) return false;
+    if (!_isEditing) return true;
+    final tx = widget.editingTransaction!;
+    if (tx.isDeleted ||
+        tx.type != 'expense' ||
+        tx.relatedRefunds.isNotEmpty ||
+        tx.occurrenceId != null ||
+        tx.pocketChanges.isNotEmpty) {
+      return false;
+    }
+    return tx.can('convertToPending') || tx.fromAccountId == null;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -586,12 +602,13 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
     return payload;
   }
 
-  /// Creates a pending charge directly via `pending.create`.
+  /// Creates a pending charge directly via `pending.create`, or converts an
+  /// edited posted expense into a pending charge via `transactions.convertToPending`.
   Future<void> _submitPending() async {
     if (_committing) return;
     final ctrl = LedgerScope.of(context);
     final amt = _amountCtrl.text.trim();
-    if (amt.isEmpty) {
+    if (!_isEditingSettled && amt.isEmpty) {
       setState(() {
         _fieldErrors = {'amount': '请输入金额'};
         _bannerError = '请输入预计扣款或原币金额';
@@ -600,6 +617,88 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
     }
     if (_fromAccountId == null || _categoryId == null) {
       setState(() => _bannerError = '请选择可提现余额账户与支出分类');
+      return;
+    }
+
+    if (_isEditing) {
+      final tx = widget.editingTransaction!;
+      final isSettled = _isEditingSettled;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(isSettled ? '退回待扣款？' : '转为待扣款？'),
+          content: Text(
+            [
+              isSettled
+                  ? '保存后将撤销该笔实扣入账、回补账户余额，并将订单恢复为「待扣款」状态（同时保留当前分类与备注）。'
+                  : '保存后将回补账户余额，并按当前信息移入「待扣款」列表（可用余额不变），同时从收支统计中移除。',
+              if (tx.linkedLedgerIds.isNotEmpty)
+                '注：该交易原有的 ${tx.linkedLedgerIds.length} 个跨账本关联将在转为待扣款后清除。',
+            ].join('\n\n'),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: Text(isSettled ? '确认退回' : '确认转换'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+
+      _pendingOperationId ??= EasyLedger.operationId();
+      setState(() {
+        _committing = true;
+        _bannerError = null;
+        _fieldErrors = const {};
+      });
+      try {
+        final overrides = <String, dynamic>{
+          'categoryId': _categoryId!,
+          'note': _noteCtrl.text.trim(),
+        };
+        if (!isSettled) {
+          overrides['ledgerId'] = _ledgerId;
+          overrides['fromAccountId'] = _fromAccountId!;
+          overrides['orderedAt'] = EasyLedger.timestamp(_occurredAt);
+          if (_isForeign) {
+            overrides['originalMoney'] = {
+              'currency': _currencyCode,
+              'amount': amt,
+            };
+            if (_pendingUnpriced) {
+              overrides['unpriced'] = true;
+            } else if (_cnyOverrideCtrl.text.trim().isNotEmpty) {
+              overrides['estimatedPaid'] = {
+                'currency': 'CNY',
+                'amount': _cnyOverrideCtrl.text.trim(),
+              };
+            } else if (_rateCtrl.text.trim().isNotEmpty) {
+              overrides['rate'] = _rateCtrl.text.trim();
+            }
+          } else {
+            overrides['originalMoney'] = null;
+            overrides['estimatedPaid'] = {'currency': 'CNY', 'amount': amt};
+          }
+        }
+        final converted = await ctrl.convertTransactionToPending(
+          id: tx.id,
+          expectedVersion: tx.version,
+          overrides: overrides,
+          operationId: _pendingOperationId,
+        );
+        if (!mounted) return;
+        Navigator.of(context).pop(converted);
+      } catch (e) {
+        if (!mounted) return;
+        setState(() => _bannerError = LedgerFormat.friendlyError(e));
+      } finally {
+        if (mounted) setState(() => _committing = false);
+      }
       return;
     }
 
@@ -1072,6 +1171,7 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
     final selectedFromWallet = ctrl.walletByAccountId(_fromAccountId);
     final isOrdinaryExpense =
         _type == 'expense' && !(selectedFromWallet?.prepaid ?? false);
+    final canTogglePending = _canTogglePending(ctrl);
     final isAutoPrepaidPurchase =
         _type == 'expense' && (selectedFromWallet?.prepaid ?? false);
     final supportsCategoryGrid =
@@ -1084,10 +1184,16 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
                   if (_showQuickAiMock) _quickAiBanner(lc),
                   if (_isEditingSettled)
                     _infoBanner(
-                      color: cs.primary,
-                      bg: cs.primary.withValues(alpha: 0.08),
-                      icon: Icons.lock_outline_rounded,
-                      text: '该交易由待扣款确认入账，金额、账户与时间已锁定，仅支持修改分类与备注。',
+                      color: _isPendingMode ? lc.warning : cs.primary,
+                      bg: _isPendingMode
+                          ? lc.warningContainer
+                          : cs.primary.withValues(alpha: 0.08),
+                      icon: _isPendingMode
+                          ? Icons.hourglass_top_rounded
+                          : Icons.lock_outline_rounded,
+                      text: _isPendingMode
+                          ? '将退回为待扣款：保存后将回补账户余额、从收支统计中移除，并恢复到待扣款列表。'
+                          : '该交易由待扣款确认入账，金额、账户与时间已锁定，可修改分类与备注，或切换回「待扣款」。',
                     ),
                   if (_needsInput.isNotEmpty)
                     _infoBanner(
@@ -1106,10 +1212,11 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
                     ),
 
                   // Payment status toggle (Paid vs Pending) for ordinary expense
-                  if (isOrdinaryExpense && !_isEditing) ...[
+                  if (canTogglePending) ...[
                     SizedBox(
                       width: double.infinity,
                       child: SegmentedButton<bool>(
+                        key: const Key('tx_payment_status_segmented'),
                         segments: const [
                           ButtonSegment(
                             value: false,
@@ -1126,11 +1233,13 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
                         onSelectionChanged: (s) {
                           setState(() {
                             _isPendingMode = s.first;
-                            if (_isPendingMode && _fromAccountId == null) {
-                              _fromAccountId =
+                            if (_isPendingMode) {
+                              _settleInOriginalCurrency = false;
+                              _fromAccountId ??=
                                   regularWallets.firstOrNull?.accountId;
+                            } else {
+                              _pendingUnpriced = false;
                             }
-                            if (!_isPendingMode) _pendingUnpriced = false;
                             _preview = null;
                             _bannerError = null;
                           });
@@ -1468,7 +1577,9 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
                               )
                             : const Icon(Icons.hourglass_top_rounded, size: 18),
                         label: Text(
-                          _pendingUnpriced ? '保存未折算待扣款' : '保存待扣款预留',
+                          _isEditing
+                              ? (_isEditingSettled ? '退回待扣款' : '转为待扣款')
+                              : (_pendingUnpriced ? '保存未折算待扣款' : '保存待扣款预留'),
                         ),
                       ),
                     )
@@ -1637,9 +1748,7 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
         .toList();
 
     final isQuickGridType = _type == 'expense' || _type == 'income';
-    final selectedFromWallet = ctrl.walletByAccountId(_fromAccountId);
-    final isOrdinaryExpense =
-        _type == 'expense' && !(selectedFromWallet?.prepaid ?? false);
+    final canTogglePending = _canTogglePending(ctrl);
     final activeAccountId =
         _type == 'income' ? _toAccountId : _fromAccountId;
     final activeWalletList = _type == 'income'
@@ -1755,10 +1864,16 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
                     child: _infoBanner(
-                      color: cs.primary,
-                      bg: cs.primary.withValues(alpha: 0.08),
-                      icon: Icons.lock_outline_rounded,
-                      text: '待扣已入账交易仅支持修改分类与备注。',
+                      color: _isPendingMode ? lc.warning : cs.primary,
+                      bg: _isPendingMode
+                          ? lc.warningContainer
+                          : cs.primary.withValues(alpha: 0.08),
+                      icon: _isPendingMode
+                          ? Icons.hourglass_top_rounded
+                          : Icons.lock_outline_rounded,
+                      text: _isPendingMode
+                          ? '将退回为待扣款，回补账户余额并从收支统计中移除。'
+                          : '待扣已入账交易可修改分类与备注，或点下方「已扣款」切回待扣款。',
                     ),
                   ),
                 if (_bannerError != null)
@@ -1868,6 +1983,31 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
                                   .substring(5),
                               onTap: _isEditingSettled ? null : _pickDateTime,
                             ),
+                            if (canTogglePending) ...[
+                              const SizedBox(width: 6),
+                              _miniPill(
+                                key: const Key('mobile_payment_status_pill'),
+                                icon: _isPendingMode
+                                    ? Icons.hourglass_top_rounded
+                                    : Icons.check_circle_outline,
+                                label: _isPendingMode ? '待扣款' : '已扣款',
+                                highlighted: _isPendingMode,
+                                onTap: () {
+                                  setState(() {
+                                    _isPendingMode = !_isPendingMode;
+                                    if (_isPendingMode) {
+                                      _settleInOriginalCurrency = false;
+                                      _fromAccountId ??=
+                                          regularWallets.firstOrNull?.accountId;
+                                    } else {
+                                      _pendingUnpriced = false;
+                                    }
+                                    _preview = null;
+                                    _bannerError = null;
+                                  });
+                                },
+                              ),
+                            ],
                             if (ctrl.ledgers.length > 1 && !_isEditingSettled) ...[
                               const SizedBox(width: 6),
                               _miniPill(
@@ -1888,30 +2028,6 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
                                 highlighted: _isForeign,
                                 onTap: _pickCurrency,
                               ),
-                            if (isOrdinaryExpense && !_isEditing) ...[
-                              const SizedBox(width: 6),
-                              _miniPill(
-                                icon: _isPendingMode
-                                    ? Icons.hourglass_top_rounded
-                                    : Icons.check_circle_outline,
-                                label: _isPendingMode ? '待扣款' : '已扣款',
-                                highlighted: _isPendingMode,
-                                onTap: () {
-                                  setState(() {
-                                    _isPendingMode = !_isPendingMode;
-                                    if (_isPendingMode &&
-                                        _fromAccountId == null) {
-                                      _fromAccountId =
-                                          regularWallets.firstOrNull?.accountId;
-                                    }
-                                    if (!_isPendingMode) {
-                                      _pendingUnpriced = false;
-                                    }
-                                    _preview = null;
-                                  });
-                                },
-                              ),
-                            ],
                           ],
                         ),
                       ),
@@ -2053,7 +2169,9 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
                       if (!_usingSystemKeyboard && !_isEditingSettled)
                         BottomNumericKeypad(
                           calculator: _keypad,
-                          submitLabel: _isPendingMode ? '存待扣' : '完成',
+                          submitLabel: _isPendingMode
+                              ? (_isEditing ? '转待扣' : '存待扣')
+                              : '完成',
                           busy: _previewing || _committing,
                           onChanged: () {
                             _amountCtrl.text = _keypad.expression;
@@ -2081,7 +2199,14 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
                                         ? null
                                         : _mobileSubmitFlow,
                                     child: Text(
-                                        _isPendingMode ? '保存待扣款' : '预览并保存'),
+                                      _isPendingMode
+                                          ? (_isEditing
+                                              ? (_isEditingSettled
+                                                  ? '退回待扣款'
+                                                  : '转为待扣款')
+                                              : '保存待扣款')
+                                          : '预览并保存',
+                                    ),
                                   ),
                                 ),
                               ],
@@ -2233,6 +2358,25 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
                   ),
                 ],
                 const SizedBox(height: 14),
+                ListTile(
+                  key: const Key('mobile_other_datetime_tile'),
+                  dense: true,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: BorderSide(color: lc.borderSubtle),
+                  ),
+                  leading: const Icon(Icons.event_rounded, size: 20),
+                  title: const Text('交易时间'),
+                  subtitle: Text(
+                    '${LedgerFormat.dateYmd(_occurredAt)} ${LedgerFormat.shortTime(EasyLedger.timestamp(_occurredAt))}',
+                  ),
+                  trailing: _isEditingSettled
+                      ? null
+                      : const Icon(Icons.edit_calendar_rounded, size: 18),
+                  onTap: _isEditingSettled ? null : _pickDateTime,
+                ),
+                const SizedBox(height: 14),
                 TextField(
                   controller: _noteCtrl,
                   onChanged: (_) => _markDirty(),
@@ -2374,6 +2518,7 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
   }
 
   Widget _miniPill({
+    Key? key,
     required IconData icon,
     required String label,
     VoidCallback? onTap,
@@ -2382,6 +2527,7 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
     final cs = Theme.of(context).colorScheme;
     final lc = context.ledgerColors;
     return InkWell(
+      key: key,
       onTap: onTap,
       borderRadius: BorderRadius.circular(18),
       child: Container(

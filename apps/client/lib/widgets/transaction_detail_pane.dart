@@ -43,6 +43,9 @@ class _TransactionDetailPageState extends State<TransactionDetailPage> {
       body: TransactionDetailPane(
         key: _paneKey,
         transactionId: widget.transactionId,
+        onConvertedToPending: () {
+          if (mounted) Navigator.of(context).maybePop();
+        },
         onNavigateToTransaction: (id) {
           Navigator.of(context).push(
             MaterialPageRoute(
@@ -60,12 +63,14 @@ class _TransactionDetailPageState extends State<TransactionDetailPage> {
 class TransactionDetailPane extends StatefulWidget {
   final String transactionId;
   final VoidCallback? onMutated;
+  final VoidCallback? onConvertedToPending;
   final ValueChanged<String>? onNavigateToTransaction;
 
   const TransactionDetailPane({
     super.key,
     required this.transactionId,
     this.onMutated,
+    this.onConvertedToPending,
     this.onNavigateToTransaction,
   });
 
@@ -77,6 +82,7 @@ class TransactionDetailPaneState extends State<TransactionDetailPane> {
   TransactionRecord? _tx;
   bool _loading = true;
   bool _busy = false;
+  bool _convertedToPending = false;
   Object? _error;
   int _lastRev = -1;
 
@@ -94,6 +100,7 @@ class TransactionDetailPaneState extends State<TransactionDetailPane> {
   void didUpdateWidget(covariant TransactionDetailPane oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.transactionId != widget.transactionId) {
+      _convertedToPending = false;
       _load();
     }
   }
@@ -107,6 +114,7 @@ class TransactionDetailPaneState extends State<TransactionDetailPane> {
   }
 
   Future<void> _load() async {
+    if (_convertedToPending) return;
     final ctrl = LedgerScope.of(context);
     setState(() {
       _loading = true;
@@ -134,14 +142,36 @@ class TransactionDetailPaneState extends State<TransactionDetailPane> {
   Future<void> _handleEdit() async {
     final tx = _tx;
     if (tx == null) return;
+    final ctrl = LedgerScope.of(context);
     final saved = tx.isFxTransfer
         ? await FxExchangeModal.show(context, editing: tx)
-        : await Navigator.of(context).push<TransactionRecord>(
+        : await Navigator.of(context).push<Object>(
             MaterialPageRoute(
               builder: (_) => TransactionFormPage(editingTransaction: tx),
             ),
           );
-    if (saved != null && mounted) {
+    if (saved == null || !mounted) return;
+    if (saved is PendingOrder) {
+      setState(() => _convertedToPending = true);
+      widget.onMutated?.call();
+      widget.onConvertedToPending?.call();
+      final msg = tx.isSettledFromPending ? '已退回待扣款' : '已转为待扣款';
+      if (saved.undoOperationId != null) {
+        AppToast.showUndoable(
+          context,
+          msg,
+          undoFeedback: '已恢复为已扣款交易',
+          onUndo: () async {
+            await ctrl.undoRawOperation(saved.undoOperationId!);
+            widget.onMutated?.call();
+          },
+        );
+      } else {
+        AppToast.show(context, msg);
+      }
+      return;
+    }
+    if (saved is TransactionRecord) {
       await _load();
       widget.onMutated?.call();
       if (!mounted) return;
@@ -153,6 +183,77 @@ class TransactionDetailPaneState extends State<TransactionDetailPane> {
             ? () => _undo(saved.undoOperationId!)
             : null,
       );
+    }
+  }
+
+  Future<void> _handleConvertToPending() async {
+    final tx = _tx;
+    if (tx == null || _busy) return;
+    final isSettled = tx.isSettledFromPending;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(isSettled ? '退回待扣款？' : '转为待扣款？'),
+        content: Text(
+          [
+            isSettled
+                ? '退回后将撤销本次实扣入账，回补账户余额并重新在「待扣款」中预留该笔金额（可用余额不变），同时从收支统计中移除。'
+                : '转换后将回补账户余额，并在「待扣款」列表中按当前金额预留（可用余额不变），同时从当前收支统计中移除。',
+            if (tx.linkedLedgerIds.isNotEmpty)
+              '注：该交易关联的 ${tx.linkedLedgerIds.length} 个跨账本关联将在转为待扣款后清除。',
+          ].join('\n\n'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(isSettled ? '确认退回' : '确认转换'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final ctrl = LedgerScope.of(context);
+    setState(() => _busy = true);
+    try {
+      final converted = await ctrl.convertTransactionToPending(
+        id: tx.id,
+        expectedVersion: tx.version,
+      );
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _convertedToPending = true;
+      });
+      widget.onMutated?.call();
+      final msg = isSettled ? '已退回待扣款' : '已转为待扣款';
+      if (converted.undoOperationId != null) {
+        AppToast.showUndoable(
+          context,
+          msg,
+          undoFeedback: '已恢复为已扣款交易',
+          onUndo: () async {
+            await ctrl.undoRawOperation(converted.undoOperationId!);
+            if (mounted) {
+              setState(() => _convertedToPending = false);
+              await _load();
+            }
+            widget.onMutated?.call();
+          },
+        );
+      } else {
+        AppToast.show(context, msg);
+      }
+      widget.onConvertedToPending?.call();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      AppToast.show(context, LedgerFormat.friendlyError(e),
+          tone: ToastTone.error);
     }
   }
 
@@ -513,6 +614,30 @@ class TransactionDetailPaneState extends State<TransactionDetailPane> {
     final lc = context.ledgerColors;
     final cs = Theme.of(context).colorScheme;
 
+    if (_convertedToPending) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.hourglass_top_rounded, size: 42, color: lc.warning),
+              const SizedBox(height: 12),
+              const Text(
+                '该笔交易已转为待扣款',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '账户余额已回补，可在「待扣款」列表中查看或再次确认实扣。',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13, color: lc.textSecondary),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     if (_loading && _tx == null) {
       return const LoadingStateView(message: '正在加载交易详情...');
     }
@@ -729,6 +854,15 @@ class TransactionDetailPaneState extends State<TransactionDetailPane> {
                         icon: const Icon(Icons.edit_outlined, size: 17),
                         label: Text(
                             tx.isSettledFromPending ? '编辑分类与备注' : '编辑'),
+                      ),
+                    if (tx.can('convertToPending'))
+                      OutlinedButton.icon(
+                        key: const Key('tx_detail_convert_to_pending_btn'),
+                        onPressed: _busy ? null : _handleConvertToPending,
+                        icon: const Icon(Icons.hourglass_top_rounded, size: 17),
+                        label: Text(
+                          tx.isSettledFromPending ? '退回待扣款' : '转为待扣款',
+                        ),
                       ),
                     if (!tx.isDeleted && ctrl.ledgers.length > 1)
                       OutlinedButton.icon(

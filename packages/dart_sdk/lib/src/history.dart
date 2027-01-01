@@ -72,6 +72,24 @@ extension _History on _Store {
       'SELECT draft,estimate FROM pending WHERE posted=?',
       [id],
     ).firstOrNull;
+    final pocketEntries = rows(
+      'SELECT pe.wallet,pe.currency,pe.delta,c.digits FROM wallet_pocket_entries pe JOIN currencies c ON c.code=pe.currency WHERE pe.tx=? ORDER BY pe.rowid',
+      [id],
+    );
+    final canConvertToPending =
+        !deleted &&
+        !locked &&
+        kind == 'expense' &&
+        draft['fromAccountId'] != null &&
+        occurrence == null &&
+        ((draft['settleCurrency'] as String?)?.toUpperCase() ?? 'CNY') ==
+            'CNY' &&
+        pocketEntries.isEmpty &&
+        (rows(
+              'SELECT w.prepaid FROM accounts a JOIN wallets w ON a.wallet=w.id WHERE a.id=?',
+              [draft['fromAccountId']],
+            ).firstOrNull?['prepaid'] !=
+            1);
     int total(String v, String k) => lines
         .where((r) => r['view'] == v && r['kind'] == k)
         .fold(0, (n, r) => n + (r['amount'] as int));
@@ -113,10 +131,7 @@ extension _History on _Store {
       if (draft['paymentChannelId'] != null)
         'paymentChannelId': draft['paymentChannelId'],
       'pocketChanges': [
-        for (final pe in rows(
-          'SELECT pe.wallet,pe.currency,pe.delta,c.digits FROM wallet_pocket_entries pe JOIN currencies c ON c.code=pe.currency WHERE pe.tx=? ORDER BY pe.rowid',
-          [id],
-        ))
+        for (final pe in pocketEntries)
           {
             'walletId': pe['wallet'],
             'currency': pe['currency'],
@@ -148,6 +163,7 @@ extension _History on _Store {
                           _minor(refund['remainingFee'], zero: true) >
                       0))
                 'refund',
+              if (canConvertToPending) 'convertToPending',
             ],
     };
   }
@@ -225,6 +241,12 @@ extension _History on _Store {
       for (final c in rows('SELECT id,name FROM categories'))
         c['id'] as String: c['name'] as String,
     };
+    final prepaidAccounts = {
+      for (final r in rows(
+        'SELECT a.id FROM accounts a JOIN wallets w ON a.wallet=w.id WHERE w.prepaid=1',
+      ))
+        r['id'] as String,
+    };
 
     String titleFor(Json draft, {String? scheduleName}) {
       final note = (draft['note'] as String?)?.trim();
@@ -281,6 +303,17 @@ extension _History on _Store {
           .where((r) => r['view'] == v && r['kind'] == k)
           .fold(0, (n, r) => n + (r['amount'] as int));
 
+      final pocketRows = pocketsByTx[id] ?? const <Json>[];
+      final canConvertToPending =
+          !deleted &&
+          !locked &&
+          kind == 'expense' &&
+          draft['fromAccountId'] != null &&
+          !prepaidAccounts.contains(draft['fromAccountId']) &&
+          occurrence == null &&
+          ((draft['settleCurrency'] as String?)?.toUpperCase() ?? 'CNY') ==
+              'CNY' &&
+          pocketRows.isEmpty;
       result[id] = {
         'id': id,
         'version': t['version'],
@@ -342,6 +375,7 @@ extension _History on _Store {
                 if (!locked && kind != 'refund') 'edit',
                 if (!locked) 'delete',
                 if (!deleted && refundableKind && (remP + remF > 0)) 'refund',
+                if (canConvertToPending) 'convertToPending',
               ],
       };
     }
@@ -666,6 +700,9 @@ extension _History on _Store {
       }
       if (originalMethod == 'pending.settle') {
         return _undoSettlePending(op);
+      }
+      if (originalMethod == 'transactions.convertToPending') {
+        return _undoConvertToPending(op);
       }
       if (originalMethod == 'schedules.execute' ||
           originalMethod == 'schedules.skip' ||
@@ -1025,6 +1062,42 @@ extension _History on _Store {
       'pending': one('SELECT * FROM pending WHERE id=?', [id]),
     };
     return {'undone': true, 'pending': pendingDetail(id)};
+  }
+
+  Json _undoConvertToPending(Json op) {
+    final prev = _decode(op['previous']);
+    if (prev['kind'] != 'convertToPending') {
+      _fail('INTERNAL', '转待扣款快照不可用');
+    }
+    final snap = _obj(prev['tx']);
+    final id = _obj(snap['transaction'])['id'] as String;
+    final expectedPendingVer = prev['pendingAfterVersion'] as int;
+    final currentPending = rows(
+      'SELECT version,state FROM pending WHERE id=?',
+      [id],
+    );
+    if (currentPending.isEmpty ||
+        currentPending.single['state'] != 'pending' ||
+        currentPending.single['version'] as int != expectedPendingVer) {
+      _fail('VERSION_CONFLICT', '待扣款状态已变化，无法撤销转换');
+    }
+    final hadPending = prev['hadPending'] == true;
+    if (!hadPending) {
+      db.execute('DELETE FROM pending WHERE id=?', [id]);
+    }
+    _restorePurgedTx(snap);
+    if (hadPending) {
+      db.execute(
+        'UPDATE pending SET version=?,modified_at=? WHERE id=?',
+        [expectedPendingVer + 1, now, id],
+      );
+    }
+    _syncUndo = {
+      'kind': 'transactions',
+      'items': [_captureUndoTransaction(id)],
+      if (!hadPending) 'deletePendingIds': [id],
+    };
+    return {'undone': true, ...detail(id)};
   }
 
   Json _undoOccurrenceOp(Json op) {

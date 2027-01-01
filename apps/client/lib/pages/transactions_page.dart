@@ -15,8 +15,13 @@ import '../widgets/transaction_tile.dart';
 
 class TransactionsPage extends StatefulWidget {
   final VoidCallback onOpenNewTransaction;
+  final void Function(bool active, VoidCallback exit)? onSelectionModeChanged;
 
-  const TransactionsPage({super.key, required this.onOpenNewTransaction});
+  const TransactionsPage({
+    super.key,
+    required this.onOpenNewTransaction,
+    this.onSelectionModeChanged,
+  });
 
   @override
   State<TransactionsPage> createState() => _TransactionsPageState();
@@ -106,11 +111,34 @@ class _TransactionsPageState extends State<TransactionsPage> {
     };
   }
 
+  void _setSelectionMode(bool active) {
+    if (_selectionMode == active) return;
+    _selectionMode = active;
+    widget.onSelectionModeChanged?.call(active, _exitSelectionMode);
+  }
+
   void _exitSelectionMode() {
+    if (!_selectionMode && _selectedIds.isEmpty && !_selectAllFiltered) return;
     setState(() {
-      _selectionMode = false;
+      _setSelectionMode(false);
       _selectedIds.clear();
       _selectAllFiltered = false;
+    });
+  }
+
+  void _toggleSelectPage() {
+    setState(() {
+      final allPageSelected =
+          _items.isNotEmpty && _selectedIds.length == _items.length;
+      if (_selectAllFiltered || allPageSelected) {
+        _selectAllFiltered = false;
+        _selectedIds.clear();
+      } else {
+        _selectAllFiltered = false;
+        _selectedIds
+          ..clear()
+          ..addAll(_items.map((e) => e.id));
+      }
     });
   }
 
@@ -364,26 +392,48 @@ class _TransactionsPageState extends State<TransactionsPage> {
       (grouped[tx.businessDate] ??= []).add(tx);
     }
 
+    final hasSelection = _selectAllFiltered || _selectedIds.isNotEmpty;
+    final allPageSelected =
+        _items.isNotEmpty && _selectedIds.length == _items.length;
+    final showSelectAllFilteredBanner = _selectionMode &&
+        !_loading &&
+        _items.isNotEmpty &&
+        (_selectAllFiltered || (allPageSelected && _totalCount > _items.length));
+
     final listColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // Search & Filter Bar
         Container(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
           decoration: BoxDecoration(
             border: Border(bottom: BorderSide(color: lc.borderSubtle)),
           ),
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(
                 children: [
                   Expanded(
                     child: TextField(
                       controller: _queryCtrl,
+                      textInputAction: TextInputAction.search,
+                      onChanged: (_) => setState(() {}),
                       onSubmitted: (_) => _search(reset: true),
                       decoration: InputDecoration(
                         hintText: '搜索分类、备注...',
-                        prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                        prefixIcon: wide
+                            ? const Icon(Icons.search_rounded, size: 20)
+                            : IconButton(
+                                tooltip: '搜索',
+                                icon: const Icon(Icons.search_rounded, size: 20),
+                                onPressed: () => _search(reset: true),
+                              ),
                         isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
                         suffixIcon: _queryCtrl.text.isNotEmpty
                             ? IconButton(
                                 icon: const Icon(Icons.close_rounded, size: 18),
@@ -396,18 +446,25 @@ class _TransactionsPageState extends State<TransactionsPage> {
                       ),
                     ),
                   ),
+                  if (wide) ...[
+                    const SizedBox(width: 8),
+                    FilledButton.tonal(
+                      onPressed: () => _search(reset: true),
+                      child: const Text('搜索'),
+                    ),
+                  ],
                   const SizedBox(width: 8),
-                  FilledButton.tonal(
-                    onPressed: () => _search(reset: true),
-                    child: const Text('搜索'),
-                  ),
-                  const SizedBox(width: 6),
                   FilterChip(
                     avatar: const Icon(Icons.tune_rounded, size: 16),
+                    showCheckmark: false,
                     label: Text(
-                      _advancedFilterCount > 0
-                          ? '高级筛选 ($_advancedFilterCount)'
-                          : '高级筛选',
+                      wide
+                          ? (_advancedFilterCount > 0
+                              ? '高级筛选 ($_advancedFilterCount)'
+                              : '高级筛选')
+                          : (_advancedFilterCount > 0
+                              ? '筛选 ($_advancedFilterCount)'
+                              : '筛选'),
                     ),
                     selected: _showAdvancedFilters || _advancedFilterCount > 0,
                     onSelected: (_) => setState(
@@ -696,9 +753,10 @@ class _TransactionsPageState extends State<TransactionsPage> {
           ),
         ),
 
-        // Complete Matching Summary Strip (spans all pages!)
-        if (_summary != null && !_loading)
+        // Complete Matching Summary Strip (collapsed in mobile selection mode to maximize list area)
+        if (_summary != null && !_loading && !(_selectionMode && !wide))
           Container(
+            width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             color: lc.surfaceSubtle,
             child: Wrap(
@@ -802,70 +860,65 @@ class _TransactionsPageState extends State<TransactionsPage> {
             ),
           ),
 
-        // Multi-Select Control Strip
-        if (_selectionMode && !_loading && _items.isNotEmpty)
+        // Full-width cross-page select-all banner (only shown after selecting full page or locking all filtered)
+        if (showSelectAllFilteredBanner)
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            key: const Key('tx_select_all_filtered_banner'),
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             decoration: BoxDecoration(
               color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.08),
               border: Border(bottom: BorderSide(color: lc.borderSubtle)),
             ),
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              crossAxisAlignment: WrapCrossAlignment.center,
+            child: Row(
               children: [
-                Text(
+                Icon(
                   _selectAllFiltered
-                      ? '已锁定全部筛选结果（$_totalCount 笔）'
-                      : '已选 ${_selectedIds.length} 笔',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: Theme.of(context).colorScheme.primary,
+                      ? Icons.check_circle_rounded
+                      : Icons.select_all_rounded,
+                  size: 16,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _selectAllFiltered
+                        ? '已选中全部筛选结果 $_totalCount 笔'
+                        : '已选本页 ${_items.length} 笔，共匹配 $_totalCount 笔',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
+                const SizedBox(width: 8),
                 TextButton(
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                  ),
                   onPressed: () {
                     setState(() {
-                      _selectAllFiltered = false;
-                      if (_selectedIds.length == _items.length) {
-                        _selectedIds.clear();
-                      } else {
+                      _selectAllFiltered = !_selectAllFiltered;
+                      if (_selectAllFiltered) {
                         _selectedIds
                           ..clear()
                           ..addAll(_items.map((e) => e.id));
+                      } else {
+                        _selectedIds.clear();
                       }
                     });
                   },
                   child: Text(
-                    _selectedIds.length == _items.length && !_selectAllFiltered
-                        ? '取消本页'
-                        : '全选本页 (${_items.length})',
+                    _selectAllFiltered ? '取消全选' : '选中全部 $_totalCount 笔',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
-                if (_totalCount > 0)
-                  ActionChip(
-                    avatar: Icon(
-                      _selectAllFiltered
-                          ? Icons.check_circle_rounded
-                          : Icons.select_all_rounded,
-                      size: 16,
-                    ),
-                    label: Text('选中全部 $_totalCount 笔'),
-                    onPressed: () {
-                      setState(() {
-                        _selectAllFiltered = !_selectAllFiltered;
-                        if (_selectAllFiltered) {
-                          _selectedIds
-                            ..clear()
-                            ..addAll(_items.map((e) => e.id));
-                        } else {
-                          _selectedIds.clear();
-                        }
-                      });
-                    },
-                  ),
               ],
             ),
           ),
@@ -915,6 +968,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
                                   ),
                                 ),
                                 Card(
+                                  clipBehavior: Clip.antiAlias,
                                   child: Column(
                                     children: [
                                       for (int i = 0; i < entry.value.length; i++) ...[
@@ -933,7 +987,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
                                           onLongPress: () {
                                             if (!_selectionMode) {
                                               setState(() {
-                                                _selectionMode = true;
+                                                _setSelectionMode(true);
                                                 _selectAllFiltered = false;
                                                 _selectedIds
                                                   ..clear()
@@ -987,67 +1041,64 @@ class _TransactionsPageState extends State<TransactionsPage> {
                         ),
         ),
 
-        // Bottom Batch Action Bar (shown only in selection mode)
+        // Bottom Batch Action Bar (clean equal-width icon+label toolbar; replaces mobile bottom nav)
         if (_selectionMode)
           Container(
+            key: const Key('tx_batch_action_bar'),
             width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
               color: Theme.of(context).cardTheme.color ??
                   Theme.of(context).colorScheme.surface,
               border: Border(top: BorderSide(color: lc.borderSubtle)),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.05),
+                  blurRadius: 10,
+                  offset: const Offset(0, -2),
+                ),
+              ],
             ),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  FilledButton.tonalIcon(
-                    onPressed: (_selectAllFiltered || _selectedIds.isNotEmpty)
-                        ? () => _openBatchAction('change_category')
-                        : null,
-                    icon: const Icon(Icons.category_outlined, size: 17),
-                    label: const Text('改分类'),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton.tonalIcon(
-                    onPressed: (_selectAllFiltered || _selectedIds.isNotEmpty)
-                        ? () => _openBatchAction('change_account')
-                        : null,
-                    icon: const Icon(Icons.account_balance_wallet_outlined,
-                        size: 17),
-                    label: const Text('改钱包'),
-                  ),
-                  if (ctrl.ledgers.length > 1) ...[
-                    const SizedBox(width: 8),
-                    FilledButton.tonalIcon(
-                      onPressed: (_selectAllFiltered || _selectedIds.isNotEmpty)
-                          ? () => _openBatchAction('change_ledger')
-                          : null,
-                      icon: const Icon(Icons.menu_book_outlined, size: 17),
-                      label: const Text('改账本'),
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                child: Row(
+                  children: [
+                    _BatchBarAction(
+                      icon: Icons.category_outlined,
+                      label: '改分类',
+                      enabled: hasSelection,
+                      onTap: () => _openBatchAction('change_category'),
                     ),
-                    const SizedBox(width: 8),
-                    FilledButton.tonalIcon(
-                      onPressed: (_selectAllFiltered || _selectedIds.isNotEmpty)
-                          ? () => _openBatchAction('link_ledgers')
-                          : null,
-                      icon: const Icon(Icons.link_rounded, size: 17),
-                      label: const Text('跨账本关联'),
+                    _BatchBarAction(
+                      icon: Icons.account_balance_wallet_outlined,
+                      label: '改钱包',
+                      enabled: hasSelection,
+                      onTap: () => _openBatchAction('change_account'),
+                    ),
+                    if (ctrl.ledgers.length > 1) ...[
+                      _BatchBarAction(
+                        icon: Icons.menu_book_outlined,
+                        label: '改账本',
+                        enabled: hasSelection,
+                        onTap: () => _openBatchAction('change_ledger'),
+                      ),
+                      _BatchBarAction(
+                        icon: Icons.link_rounded,
+                        label: wide ? '跨账本关联' : '关联',
+                        enabled: hasSelection,
+                        onTap: () => _openBatchAction('link_ledgers'),
+                      ),
+                    ],
+                    _BatchBarAction(
+                      icon: Icons.delete_outline_rounded,
+                      label: '删除',
+                      enabled: hasSelection,
+                      destructive: true,
+                      onTap: () => _openBatchAction('delete'),
                     ),
                   ],
-                  const SizedBox(width: 8),
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: lc.expense,
-                      side: BorderSide(color: lc.expense.withValues(alpha: 0.4)),
-                    ),
-                    onPressed: (_selectAllFiltered || _selectedIds.isNotEmpty)
-                        ? () => _openBatchAction('delete')
-                        : null,
-                    icon: const Icon(Icons.delete_outline_rounded, size: 17),
-                    label: const Text('删除'),
-                  ),
-                ],
+                ),
               ),
             ),
           ),
@@ -1056,30 +1107,55 @@ class _TransactionsPageState extends State<TransactionsPage> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(wide ? '交易明细' : '明细'),
+        leading: _selectionMode
+            ? IconButton(
+                key: const Key('tx_batch_exit_btn'),
+                tooltip: '退出批量管理',
+                onPressed: _exitSelectionMode,
+                icon: const Icon(Icons.close_rounded),
+              )
+            : null,
+        title: _selectionMode
+            ? Text(
+                _selectAllFiltered
+                    ? '已选全部 $_totalCount 笔'
+                    : '已选 ${_selectedIds.length} 笔',
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                ),
+              )
+            : Text(wide ? '交易明细' : '明细'),
         actions: [
-          if (_selectionMode)
-            TextButton.icon(
-              onPressed: _exitSelectionMode,
-              icon: const Icon(Icons.close_rounded, size: 18),
-              label: const Text('取消批量'),
-            )
-          else if (_items.isNotEmpty)
-            TextButton.icon(
-              onPressed: () => setState(() => _selectionMode = true),
-              icon: const Icon(Icons.checklist_rounded, size: 18),
-              label: const Text('批量管理'),
-            ),
-          if (wide) ...[
+          if (_selectionMode) ...[
+            if (_items.isNotEmpty)
+              TextButton(
+                key: const Key('tx_batch_select_page_btn'),
+                onPressed: _toggleSelectPage,
+                child: Text(
+                  (_selectAllFiltered || allPageSelected) ? '取消全选' : '全选本页',
+                ),
+              ),
             const SizedBox(width: 6),
-            FilledButton.icon(
-              onPressed: widget.onOpenNewTransaction,
-              icon: const Icon(Icons.add_rounded, size: 18),
-              label: const Text('记一笔'),
-            ),
-            const SizedBox(width: 12),
-          ] else
-            const SizedBox(width: 6),
+          ] else ...[
+            if (_items.isNotEmpty)
+              TextButton.icon(
+                key: const Key('tx_batch_enter_btn'),
+                onPressed: () => setState(() => _setSelectionMode(true)),
+                icon: const Icon(Icons.checklist_rounded, size: 18),
+                label: const Text('批量管理'),
+              ),
+            if (wide) ...[
+              const SizedBox(width: 6),
+              FilledButton.icon(
+                onPressed: widget.onOpenNewTransaction,
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: const Text('记一笔'),
+              ),
+              const SizedBox(width: 12),
+            ] else
+              const SizedBox(width: 6),
+          ],
         ],
       ),
       body: wide
@@ -1093,6 +1169,10 @@ class _TransactionsPageState extends State<TransactionsPage> {
                       ? TransactionDetailPane(
                           transactionId: _selectedTxId!,
                           onMutated: () => _search(reset: true),
+                          onConvertedToPending: () {
+                            setState(() => _selectedTxId = null);
+                            _search(reset: true);
+                          },
                           onNavigateToTransaction: (id) =>
                               setState(() => _selectedTxId = id),
                         )
@@ -1106,6 +1186,59 @@ class _TransactionsPageState extends State<TransactionsPage> {
               ],
             )
           : listColumn,
+    );
+  }
+}
+
+class _BatchBarAction extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool enabled;
+  final bool destructive;
+  final VoidCallback onTap;
+
+  const _BatchBarAction({
+    required this.icon,
+    required this.label,
+    required this.enabled,
+    this.destructive = false,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final lc = context.ledgerColors;
+    final activeColor = destructive ? lc.expense : cs.onSurface;
+    final color = enabled
+        ? activeColor
+        : lc.textSecondary.withValues(alpha: 0.42);
+
+    return Expanded(
+      child: InkWell(
+        onTap: enabled ? onTap : null,
+        borderRadius: BorderRadius.circular(10),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 2),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 21, color: color),
+              const SizedBox(height: 3),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: color,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

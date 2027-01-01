@@ -255,6 +255,63 @@ class _PendingPageState extends State<PendingPage> {
     }
   }
 
+  Future<void> _unsettleOrder(PendingOrder order) async {
+    final txId = order.transactionId;
+    if (txId == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('退回待扣款？'),
+        content: const Text(
+          '退回后将撤销对应的正式支出交易、回补账户余额，并将该订单恢复为「待扣款」状态。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('确认退回'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final ctrl = LedgerScope.of(context);
+    try {
+      int txVer = order.transactionVersion ?? 0;
+      if (txVer <= 0) {
+        final rawTx = await ctrl.ledger.call('transactions.detail', {'id': txId});
+        txVer = (rawTx['version'] as num).toInt();
+      }
+      final reverted = await ctrl.convertTransactionToPending(
+        id: txId,
+        expectedVersion: txVer,
+      );
+      await _load();
+      if (!mounted) return;
+      if (reverted.undoOperationId != null) {
+        AppToast.showUndoable(
+          context,
+          '已退回待扣款',
+          undoFeedback: '已恢复为已扣款',
+          onUndo: () async {
+            await ctrl.undoRawOperation(reverted.undoOperationId!);
+            if (mounted) await _load();
+          },
+        );
+      } else {
+        AppToast.show(context, '已退回待扣款');
+      }
+    } catch (e) {
+      if (!mounted) return;
+      AppToast.show(context, LedgerFormat.friendlyError(e),
+          tone: ToastTone.error);
+    }
+  }
+
   Future<void> _cancelOrder(PendingOrder order) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -527,6 +584,9 @@ class _PendingPageState extends State<PendingPage> {
                     onEdit: () => _openEdit(order),
                     onRefreshRate: () => _refreshOrderRate(order),
                     onCancel: () => _cancelOrder(order),
+                    onUnsettle: order.can('unsettle')
+                        ? () => _unsettleOrder(order)
+                        : null,
                     onOpenTransaction: () {
                       if (order.transactionStatus == 'deleted') {
                         Navigator.of(context).push(
@@ -563,6 +623,7 @@ class _PendingOrderCard extends StatelessWidget {
   final VoidCallback onEdit;
   final VoidCallback onRefreshRate;
   final VoidCallback onCancel;
+  final VoidCallback? onUnsettle;
   final VoidCallback onOpenTransaction;
 
   const _PendingOrderCard({
@@ -573,6 +634,7 @@ class _PendingOrderCard extends StatelessWidget {
     required this.onEdit,
     required this.onRefreshRate,
     required this.onCancel,
+    this.onUnsettle,
     required this.onOpenTransaction,
   });
 
@@ -750,27 +812,50 @@ class _PendingOrderCard extends StatelessWidget {
                 ],
               )
             else if (order.isSettled)
-              Row(
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                alignment: WrapAlignment.spaceBetween,
                 children: [
                   if (order.settledAt != null)
                     Text(
                       '实扣时间：${LedgerFormat.shortDateTime(order.settledAt!)}',
                       style: TextStyle(fontSize: 12, color: lc.textSecondary),
                     ),
-                  const Spacer(),
-                  TextButton.icon(
-                    onPressed: onOpenTransaction,
-                    icon: Icon(
-                      order.transactionStatus == 'deleted'
-                          ? Icons.delete_outline_rounded
-                          : Icons.open_in_new_rounded,
-                      size: 16,
-                    ),
-                    label: Text(
-                      order.transactionStatus == 'deleted'
-                          ? '已删除 · 前往回收站'
-                          : '查看正式交易',
-                    ),
+                  Wrap(
+                    spacing: 4,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (onUnsettle != null)
+                        OutlinedButton.icon(
+                          key: Key('pending_unsettle_btn_${order.id}'),
+                          onPressed: onUnsettle,
+                          icon: const Icon(Icons.hourglass_top_rounded,
+                              size: 15),
+                          label: const Text('退回待扣款'),
+                          style: OutlinedButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 6),
+                          ),
+                        ),
+                      TextButton.icon(
+                        onPressed: onOpenTransaction,
+                        icon: Icon(
+                          order.transactionStatus == 'deleted'
+                              ? Icons.delete_outline_rounded
+                              : Icons.open_in_new_rounded,
+                          size: 16,
+                        ),
+                        label: Text(
+                          order.transactionStatus == 'deleted'
+                              ? '已删除 · 前往回收站'
+                              : '查看正式交易',
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),

@@ -44,6 +44,7 @@ class _WalletPocketsModalState extends State<WalletPocketsModal> {
   String? _addCurrency;
   final _addOpeningCtrl = TextEditingController();
   final _adjustDeltaCtrl = TextEditingController();
+  DateTime _adjustOccurredAt = DateTime.now();
 
   String _fxFromCur = 'CNY';
   String _fxToCur = 'USD';
@@ -171,7 +172,7 @@ class _WalletPocketsModalState extends State<WalletPocketsModal> {
         'accountId': w.accountId,
         'currency': currency,
         'delta': {'amount': delta, 'currency': currency},
-        'occurredAt': EasyLedger.timestamp(),
+        'occurredAt': EasyLedger.timestamp(_adjustOccurredAt),
         'note': '${w.name} $currency 余额校正',
       });
       await ctrl.refreshAll();
@@ -193,6 +194,26 @@ class _WalletPocketsModalState extends State<WalletPocketsModal> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _pickAdjustDateTime() async {
+    final d = await showDatePicker(
+      context: context,
+      initialDate: _adjustOccurredAt,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2035),
+      locale: const Locale('zh', 'CN'),
+    );
+    if (d == null || !mounted) return;
+    final t = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(_adjustOccurredAt),
+    );
+    if (!mounted) return;
+    final time = t ?? TimeOfDay.fromDateTime(_adjustOccurredAt);
+    setState(() {
+      _adjustOccurredAt = DateTime(d.year, d.month, d.day, time.hour, time.minute);
+    });
   }
 
   Future<void> _pickFxDateTime() async {
@@ -832,6 +853,7 @@ class _WalletPocketsModalState extends State<WalletPocketsModal> {
                       : () => setState(() {
                             _adjustCurrency = adjusting ? null : p.currency;
                             _adjustDeltaCtrl.clear();
+                            _adjustOccurredAt = DateTime.now();
                             _error = null;
                           }),
                   icon: Icon(Icons.tune_rounded,
@@ -849,6 +871,23 @@ class _WalletPocketsModalState extends State<WalletPocketsModal> {
             ],
           ),
           if (adjusting) ...[
+            const SizedBox(height: 8),
+            InkWell(
+              key: Key('pocket_adjust_datetime_${p.currency}'),
+              onTap: _busy ? null : _pickAdjustDateTime,
+              borderRadius: BorderRadius.circular(10),
+              child: InputDecorator(
+                decoration: const InputDecoration(
+                  labelText: '校正时间',
+                  isDense: true,
+                  suffixIcon: Icon(Icons.edit_calendar_rounded, size: 17),
+                ),
+                child: Text(
+                  '${LedgerFormat.dateYmd(_adjustOccurredAt)} ${LedgerFormat.shortTime(EasyLedger.timestamp(_adjustOccurredAt))}',
+                  style: const TextStyle(fontSize: 13),
+                ),
+              ),
+            ),
             const SizedBox(height: 8),
             Row(
               children: [
