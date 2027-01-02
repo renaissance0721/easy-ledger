@@ -31,6 +31,8 @@ class LedgerController extends ChangeNotifier {
   bool _loading = false;
   Object? _lastError;
   int _dataRevision = 0;
+  int _refreshToken = 0;
+  int _dashboardToken = 0;
 
   DashboardData? _dashboard;
   WalletListData? _wallets;
@@ -196,6 +198,32 @@ class LedgerController extends ChangeNotifier {
         StorageMode.demoEmpty => '空账本演示 (内存)',
       };
 
+  String? _defaultActiveLedgerId(
+    List<LedgerItem> ledgers, {
+    String? excludeId,
+  }) {
+    final active = ledgers
+        .where((l) => !l.archived && l.id != excludeId)
+        .toList();
+    if (active.isEmpty) return null;
+    for (final l in active) {
+      if (l.id == 'ledger_daily') return l.id;
+    }
+    return active.first.id;
+  }
+
+  Future<void> _persistActiveLedger(String? ledgerId) async {
+    final l = _ledger;
+    if (l == null) return;
+    try {
+      await l.call('network.activeLedgerSave', {
+        'ledgerId': ledgerId ?? 'all',
+      });
+    } catch (e) {
+      debugPrint('EasyLedger: failed to persist active_ledger_id: $e');
+    }
+  }
+
   /// Initializes with an already-opened [EasyLedger] (useful for tests & startup).
   Future<void> attachLedger(
     EasyLedger instance, {
@@ -211,7 +239,6 @@ class LedgerController extends ChangeNotifier {
     _storageMode = mode;
     _dbPath = dbPath;
     _fixedToday = fixedToday;
-    _activeLedgerId = null;
     _acknowledgedDueSignatures.clear();
     _unseenDueItems = const [];
     _lastSyncDue = null;
@@ -223,6 +250,31 @@ class LedgerController extends ChangeNotifier {
     _lastAutoSyncFailure = null;
     if (old != null && old != instance) {
       await old.close();
+    }
+    try {
+      final boot = await Future.wait<Json>([
+        instance.call('network.activeLedgerGet'),
+        instance.call('ledgers.list', {'includeArchived': true}),
+      ]);
+      final saved = boot[0];
+      final allLedgers = (boot[1]['items'] as List? ?? [])
+          .map((e) => LedgerItem.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+      final activeLedgers = allLedgers.where((l) => !l.archived).toList();
+      if (saved['hasSaved'] == true) {
+        final savedId = saved['ledgerId'] as String?;
+        if (savedId == null || savedId == 'all') {
+          _activeLedgerId = null;
+        } else if (activeLedgers.any((l) => l.id == savedId)) {
+          _activeLedgerId = savedId;
+        } else {
+          _activeLedgerId = _defaultActiveLedgerId(activeLedgers);
+        }
+      } else {
+        _activeLedgerId = _defaultActiveLedgerId(activeLedgers);
+      }
+    } catch (_) {
+      _activeLedgerId = 'ledger_daily';
     }
     await refreshAll();
     _initializing = false;
@@ -289,22 +341,38 @@ class LedgerController extends ChangeNotifier {
     if (_activeLedgerId == normalized) return;
     _activeLedgerId = normalized;
     notifyListeners();
-    await refreshDashboardOnly();
+    await Future.wait([
+      _persistActiveLedger(normalized),
+      refreshDashboardOnly(),
+    ]);
   }
 
   Future<void> refreshDashboardOnly() async {
-    if (_ledger == null) return;
+    final instance = _ledger;
+    if (instance == null || _disposed) return;
+    final token = ++_dashboardToken;
+    final lid = _activeLedgerId;
+    final v = _view;
+    final weekStart = _weekStartsOn;
     try {
-      final dashJson = await ledger.call('dashboard.get', {
-        'view': _view,
-        'weekStartsOn': _weekStartsOn,
-        if (_activeLedgerId != null) 'ledgerId': _activeLedgerId,
+      final dashJson = await instance.call('dashboard.get', {
+        'view': v,
+        'weekStartsOn': weekStart,
+        'ledgerId': ?lid,
         if (_fixedToday != null) 'asOfDate': _fixedToday,
       });
+      if (_disposed ||
+          token != _dashboardToken ||
+          _ledger != instance ||
+          _activeLedgerId != lid ||
+          _view != v) {
+        return;
+      }
       _dashboard = DashboardData.fromJson(dashJson);
       _pendingSummary = _dashboard!.pending;
       _lastError = null;
     } catch (e) {
+      if (_disposed || token != _dashboardToken || _ledger != instance) return;
       _lastError = e;
     }
     notifyListeners();
@@ -353,6 +421,7 @@ class LedgerController extends ChangeNotifier {
         'sort': 'time_desc',
         'limit': 30,
         'ledgerId': ?lid,
+        'skipSummary': true,
       });
       if (_disposed || _dataRevision != rev || _view != v || _activeLedgerId != lid) {
         return;
@@ -384,36 +453,65 @@ class LedgerController extends ChangeNotifier {
   }
 
   Future<void> refreshAll() async {
-    if (_ledger == null) return;
+    final instance = _ledger;
+    if (instance == null || _disposed) return;
+    final token = ++_refreshToken;
     _loading = true;
     notifyListeners();
     try {
-      // Single-pass fetches with includeArchived: true; derive active lists in memory (saves 5 DB scans!).
-      final results = await Future.wait<Json>([
-        ledger.call('dashboard.get', {
+      // Wave 1: fetch ledger-independent state + latest ledgers list FIRST
+      // so remotely archived/deleted ledgers fall back BEFORE querying dashboard/pending.
+      final wave1 = await Future.wait<Json>([
+        instance.call('wallets.list', {'includeArchived': true}),
+        instance.call('wallets.types'),
+        instance.call('currencies.list'),
+        instance.call('categories.tree', {'includeArchived': true}),
+        instance.call('ledgers.list', {'includeArchived': true}),
+        instance.call('sync.status'),
+        instance.call('network.proxyGet'),
+        instance.call('network.timezoneGet'),
+        instance.call('network.dashboardWalletsGet'),
+        instance.call('templates.list', {'includeArchived': true}),
+        instance.call('paymentChannels.list', {'includeArchived': true}),
+      ]);
+      if (_disposed || token != _refreshToken || _ledger != instance) return;
+
+      final allLedgers = (wave1[4]['items'] as List? ?? [])
+          .map(
+            (e) => LedgerItem.fromJson(Map<String, dynamic>.from(e as Map)),
+          )
+          .toList();
+      final activeLedgers = allLedgers.where((l) => !l.archived).toList();
+      var resolvedLedgerId = _activeLedgerId;
+      var activeLedgerChanged = false;
+      if (resolvedLedgerId != null &&
+          !activeLedgers.any((l) => l.id == resolvedLedgerId)) {
+        resolvedLedgerId = _defaultActiveLedgerId(activeLedgers);
+        activeLedgerChanged = true;
+      }
+
+      // Wave 2: query ledger-scoped dashboard & pending with the verified active ledger.
+      final wave2 = await Future.wait<Json>([
+        instance.call('dashboard.get', {
           'view': _view,
           'weekStartsOn': _weekStartsOn,
-          if (_activeLedgerId != null) 'ledgerId': _activeLedgerId,
+          'ledgerId': ?resolvedLedgerId,
           if (_fixedToday != null) 'asOfDate': _fixedToday,
         }),
-        ledger.call('wallets.list', {'includeArchived': true}),
-        ledger.call('wallets.types'),
-        ledger.call('currencies.list'),
-        ledger.call('categories.tree', {'includeArchived': true}),
-        ledger.call('pending.list', {
+        instance.call('pending.list', {
           'status': 'pending',
-          if (_activeLedgerId != null) 'ledgerId': _activeLedgerId,
+          'ledgerId': ?resolvedLedgerId,
         }),
-        ledger.call('ledgers.list', {'includeArchived': true}),
-        ledger.call('sync.status'),
-        ledger.call('network.proxyGet'),
-        ledger.call('network.timezoneGet'),
-        ledger.call('network.dashboardWalletsGet'),
-        ledger.call('templates.list', {'includeArchived': true}),
-        ledger.call('paymentChannels.list', {'includeArchived': true}),
       ]);
-      _dashboard = DashboardData.fromJson(results[0]);
-      final allW = WalletListData.fromJson(results[1]);
+      if (_disposed || token != _refreshToken || _ledger != instance) return;
+
+      _dashboardToken++;
+      if (activeLedgerChanged) {
+        _activeLedgerId = resolvedLedgerId;
+        unawaited(_persistActiveLedger(_activeLedgerId));
+      }
+      _dashboard = DashboardData.fromJson(wave2[0]);
+      final allW = WalletListData.fromJson(wave1[0]);
       _allWalletsIncludingArchived = allW;
       _wallets = WalletListData(
         items: allW.items.where((w) => !w.archived).toList(),
@@ -425,43 +523,38 @@ class LedgerController extends ChangeNotifier {
         unpricedPendingCount: allW.unpricedPendingCount,
         availableComplete: allW.availableComplete,
       );
-      _walletTypes = (results[2]['items'] as List? ?? [])
+      _walletTypes = (wave1[1]['items'] as List? ?? [])
           .map(
             (e) => WalletTypeDef.fromJson(Map<String, dynamic>.from(e as Map)),
           )
           .toList();
-      _currencies = (results[3]['items'] as List? ?? [])
+      _currencies = (wave1[2]['items'] as List? ?? [])
           .map(
             (e) => CurrencyInfo.fromJson(Map<String, dynamic>.from(e as Map)),
           )
           .toList();
-      final allCats = CategoryTreeData.fromJson(results[4]);
+      final allCats = CategoryTreeData.fromJson(wave1[3]);
       _allCategoriesIncludingArchived = allCats;
       _categories = CategoryTreeData(
         items: allCats.items.where((c) => !c.archived).toList(),
         tree: _filterActiveCategoryNodes(allCats.tree),
       );
-      _openPending = (results[5]['items'] as List? ?? [])
+      _openPending = (wave2[1]['items'] as List? ?? [])
           .map(
             (e) => PendingOrder.fromJson(Map<String, dynamic>.from(e as Map)),
           )
           .toList();
-      _allLedgersIncludingArchived = (results[6]['items'] as List? ?? [])
-          .map(
-            (e) => LedgerItem.fromJson(Map<String, dynamic>.from(e as Map)),
-          )
-          .toList();
-      _ledgers =
-          _allLedgersIncludingArchived.where((l) => !l.archived).toList();
-      _syncStatus = SyncStatusData.fromJson(results[7]);
-      _networkProxy = NetworkProxyConfig.fromJson(results[8]);
-      _displayTimezone = (results[9]['timezone'] ?? 'system').toString();
-      _dashboardWalletIds = (results[10]['walletIds'] as List? ?? const [])
+      _allLedgersIncludingArchived = allLedgers;
+      _ledgers = activeLedgers;
+      _syncStatus = SyncStatusData.fromJson(wave1[5]);
+      _networkProxy = NetworkProxyConfig.fromJson(wave1[6]);
+      _displayTimezone = (wave1[7]['timezone'] ?? 'system').toString();
+      _dashboardWalletIds = (wave1[8]['walletIds'] as List? ?? const [])
           .map((e) => e.toString())
           .where((e) => e.isNotEmpty)
           .take(3)
           .toList();
-      _allTemplatesIncludingArchived = (results[11]['items'] as List? ?? [])
+      _allTemplatesIncludingArchived = (wave1[9]['items'] as List? ?? [])
           .map(
             (e) => TemplateItem.fromJson(Map<String, dynamic>.from(e as Map)),
           )
@@ -469,7 +562,7 @@ class LedgerController extends ChangeNotifier {
       _templates =
           _allTemplatesIncludingArchived.where((t) => !t.archived).toList();
       _allPaymentChannelsIncludingArchived =
-          (results[12]['items'] as List? ?? [])
+          (wave1[10]['items'] as List? ?? [])
               .map(
                 (e) => PaymentChannelItem.fromJson(
                   Map<String, dynamic>.from(e as Map),
@@ -481,10 +574,6 @@ class LedgerController extends ChangeNotifier {
           .toList();
       LedgerFormat.displayTimezone = _displayTimezone;
       _lastKnownCalendarDay = effectiveToday;
-      if (_activeLedgerId != null &&
-          !_allLedgersIncludingArchived.any((l) => l.id == _activeLedgerId)) {
-        _activeLedgerId = null;
-      }
       _pendingSummary = _dashboard!.pending;
       _dataRevision++;
       _lastError = null;
@@ -499,10 +588,13 @@ class LedgerController extends ChangeNotifier {
         _stopForegroundPolling();
       }
     } catch (e) {
+      if (_disposed || token != _refreshToken || _ledger != instance) return;
       _lastError = e;
     } finally {
-      _loading = false;
-      notifyListeners();
+      if (!_disposed && token == _refreshToken && _ledger == instance) {
+        _loading = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -666,7 +758,11 @@ class LedgerController extends ChangeNotifier {
       'archived': archived,
     });
     if (archived && _activeLedgerId == l.id) {
-      _activeLedgerId = null;
+      _activeLedgerId = _defaultActiveLedgerId(
+        _allLedgersIncludingArchived,
+        excludeId: l.id,
+      );
+      await _persistActiveLedger(_activeLedgerId);
     }
     await refreshAll();
     return LedgerItem.fromJson(raw);
@@ -678,7 +774,13 @@ class LedgerController extends ChangeNotifier {
       'id': l.id,
       'expectedVersion': l.version,
     });
-    if (_activeLedgerId == l.id) _activeLedgerId = null;
+    if (_activeLedgerId == l.id) {
+      _activeLedgerId = _defaultActiveLedgerId(
+        _allLedgersIncludingArchived,
+        excludeId: l.id,
+      );
+      await _persistActiveLedger(_activeLedgerId);
+    }
     await refreshAll();
   }
 
@@ -807,10 +909,12 @@ class LedgerController extends ChangeNotifier {
       return cached;
     }
     try {
-      final fetched = await refreshRate(code);
-      // Respect same-day manual override if one exists.
+      final fetched = await refreshRate(code, date: targetDate);
+      // Respect same-day manual override and ensure we never return a quote newer than targetDate.
       final effective = await getCachedRate(code, date: targetDate);
-      return effective ?? fetched;
+      if (effective != null) return effective;
+      if (fetched.date.compareTo(targetDate) <= 0) return fetched;
+      return cached;
     } catch (_) {
       return cached;
     }

@@ -2020,6 +2020,7 @@ class _WalletEditorDialogState extends State<_WalletEditorDialog> {
   String _color = '#0F766E';
   bool _userPickedIcon = false;
   bool _userPickedColor = false;
+  bool _userPickedCurrencyMode = false;
 
   bool _multiCurrencyMode = false;
   String _primaryCurrency = 'CNY';
@@ -2711,6 +2712,8 @@ class _WalletEditorDialogState extends State<_WalletEditorDialog> {
             WalletTypeDef(type: 'alipay', name: '支付宝', prepaid: false),
             WalletTypeDef(type: 'wise', name: 'Wise', prepaid: false),
             WalletTypeDef(type: 'paypal', name: 'PayPal', prepaid: false),
+            WalletTypeDef(type: 'crypto_exchange', name: '交易所', prepaid: false),
+            WalletTypeDef(type: 'crypto_card', name: 'U卡', prepaid: false),
             WalletTypeDef(type: 'custom', name: '自定义钱包', prepaid: null),
           ];
 
@@ -2805,6 +2808,11 @@ class _WalletEditorDialogState extends State<_WalletEditorDialog> {
             ],
             onChanged: (next) {
               if (next == null) return;
+              final autoMulti = !_isEditing &&
+                  !_userPickedCurrencyMode &&
+                  const {'wise', 'crypto_exchange', 'crypto_card'}
+                      .contains(next) &&
+                  currencies.length >= 2;
               setState(() {
                 _type = next;
                 if (!_userPickedIcon) {
@@ -2819,6 +2827,9 @@ class _WalletEditorDialogState extends State<_WalletEditorDialog> {
                 }
                 _error = null;
               });
+              if (autoMulti && !_multiCurrencyMode) {
+                _setCurrencyMode(ctrl, true);
+              }
             },
           ),
           const SizedBox(height: 12),
@@ -2869,13 +2880,28 @@ class _WalletEditorDialogState extends State<_WalletEditorDialog> {
                   ),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: Text(
-                      effPrepaid ? '资金性质：不可提现余额账户' : '资金性质：可提现余额账户',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: effPrepaid ? lc.prepaid : cs.primary,
-                        fontWeight: FontWeight.w600,
-                      ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          effPrepaid ? '资金性质：不可提现余额账户' : '资金性质：可提现余额账户',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: effPrepaid ? lc.prepaid : cs.primary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        if (_type == 'crypto_card') ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            '仅独立充值的 U卡需建钱包；直接扣交易所余额的 U卡请在「支付渠道」中绑定到交易所钱包。',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: lc.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   ),
                 ],
@@ -2912,7 +2938,10 @@ class _WalletEditorDialogState extends State<_WalletEditorDialog> {
                 ButtonSegment(value: true, label: Text('多币种')),
               ],
               selected: {_multiCurrencyMode},
-              onSelectionChanged: (s) => _setCurrencyMode(ctrl, s.first),
+              onSelectionChanged: (s) {
+                _userPickedCurrencyMode = true;
+                _setCurrencyMode(ctrl, s.first);
+              },
               style: const ButtonStyle(
                 visualDensity: VisualDensity.compact,
               ),

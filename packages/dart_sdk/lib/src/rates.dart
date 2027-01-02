@@ -1,40 +1,224 @@
 part of '../easy_ledger.dart';
 
+const _stablecoinPeg = <String, String>{
+  'USDT': 'USD',
+  'USDC': 'USD',
+  'FDUSD': 'USD',
+  'DAI': 'USD',
+  'USDE': 'USD',
+  'PYUSD': 'USD',
+  'TUSD': 'USD',
+  'EURC': 'EUR',
+  'EURT': 'EUR',
+};
+
+const _coinGeckoIds = <String, String>{
+  'BTC': 'bitcoin',
+  'ETH': 'ethereum',
+  'SOL': 'solana',
+  'BNB': 'binancecoin',
+  'TRX': 'tron',
+  'TON': 'the-open-network',
+  'XRP': 'ripple',
+  'DOGE': 'dogecoin',
+  'ADA': 'cardano',
+  'AVAX': 'avalanche-2',
+  'LTC': 'litecoin',
+  'SUI': 'sui',
+  'USDT': 'tether',
+  'USDC': 'usd-coin',
+  'EURC': 'euro-coin',
+};
+
+String _formatRateNumber(num value) {
+  if (!value.isFinite || value <= 0) throw const FormatException();
+  final direct = value.toString();
+  final raw = direct.contains('e') || direct.contains('E')
+      ? value.toDouble().toStringAsFixed(12)
+      : direct;
+  final trimmed = raw.contains('.')
+      ? raw.replaceFirst(RegExp(r'\.?0+$'), '')
+      : raw;
+  return _rate(trimmed.isEmpty ? '0' : trimmed);
+}
+
+final _maxInt64 = BigInt.parse('9223372036854775807');
+final _minInt64 = BigInt.parse('-9223372036854775808');
+
+int _safeInt64(
+  BigInt value, {
+  String field = 'amount',
+  String msg = '金额超出支持范围',
+}) {
+  if (value > _maxInt64 || value < _minInt64) {
+    _invalid(field, msg);
+  }
+  return value.toInt();
+}
+
+int _safeAddInt64(
+  int a,
+  int b, {
+  String field = 'amount',
+  String msg = '金额累计超出支持范围',
+}) => _safeInt64(BigInt.from(a) + BigInt.from(b), field: field, msg: msg);
+
+String _fmtBigDigits(BigInt minor, int digits) {
+  final sign = minor.isNegative ? '-' : '';
+  final abs = minor.abs();
+  if (digits == 0) return '$sign$abs';
+  final s = abs.toString().padLeft(digits + 1, '0');
+  return '$sign${s.substring(0, s.length - digits)}.${s.substring(s.length - digits)}';
+}
+
+/// Pure parsers for online rate responses (exposed for deterministic unit tests).
+Json parseCoinGeckoLatestQuote({
+  required String code,
+  required String geckoId,
+  required Object? decoded,
+  required String fallbackToday,
+}) {
+  if (decoded is! Map) throw const FormatException();
+  final coin = decoded[geckoId];
+  if (coin is! Map || coin['cny'] is! num) throw const FormatException();
+  final rate = _formatRateNumber(coin['cny'] as num);
+  String date = fallbackToday;
+  final updated = coin['last_updated_at'];
+  if (updated is num && updated > 0) {
+    final dt = DateTime.fromMillisecondsSinceEpoch(
+      (updated.toDouble() * 1000).round(),
+      isUtc: true,
+    );
+    final parsedDate = _date(dt);
+    // Clamp minor UTC/local clock skew to fallbackToday while preserving older update dates.
+    date = parsedDate.compareTo(fallbackToday) > 0 ? fallbackToday : parsedDate;
+  }
+  _day(date);
+  return {'code': code, 'date': date, 'rate': rate, 'source': 'coingecko'};
+}
+
+Json parseCoinGeckoHistoricalQuote({
+  required String code,
+  required String requestedDate,
+  required Object? decoded,
+}) {
+  _day(requestedDate);
+  if (decoded is! Map) throw const FormatException();
+  final marketData = decoded['market_data'];
+  if (marketData is! Map) throw const FormatException();
+  final currentPrice = marketData['current_price'];
+  if (currentPrice is! Map || currentPrice['cny'] is! num) {
+    throw const FormatException();
+  }
+  final rate = _formatRateNumber(currentPrice['cny'] as num);
+  return {
+    'code': code,
+    'date': requestedDate,
+    'rate': rate,
+    'source': 'coingecko',
+  };
+}
+
+String _toCoinGeckoHistoryDate(String ymd) {
+  _day(ymd);
+  return '${ymd.substring(8, 10)}-${ymd.substring(5, 7)}-${ymd.substring(0, 4)}';
+}
+
 // Public reference rates only. No wallet, amount, merchant or note leaves the device.
 Future<Json> _fetchRate(Json lookup, {Json? proxy}) async {
   final client = _buildHttpClient(
     proxy: proxy,
     connectionTimeout: const Duration(seconds: 6),
   );
-  Future<Json> fetch() async {
-    final uri = Uri.https('api.frankfurter.dev', '/v2/rates', {
-      'base': lookup['code'] as String,
-      'quotes': 'CNY',
-      if (lookup['date'] != null) 'date': lookup['date'] as String,
-    });
+  final code = lookup['code'] as String;
+  final reqDate = lookup['date'] as String?;
+  final storeToday =
+      (lookup['today'] as String?) ?? _date(DateTime.now().toUtc());
+
+  Future<Uint8List> getBytes(Uri uri, {int maxBytes = 65536}) async {
     final request = await client.getUrl(uri);
     request.followRedirects = false;
+    request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+    request.headers.set(HttpHeaders.userAgentHeader, 'EasyLedger/0.4');
     final response = await request.close();
     if (response.statusCode != 200) throw const FormatException();
     final bytes = <int>[];
     await for (final block in response) {
-      if (bytes.length + block.length > 16384) throw const FormatException();
+      if (bytes.length + block.length > maxBytes) throw const FormatException();
       bytes.addAll(block);
     }
+    return Uint8List.fromList(bytes);
+  }
+
+  Future<Json> fetchFrankfurter(String baseCode, String sourceName) async {
+    final uri = Uri.https('api.frankfurter.dev', '/v2/rates', {
+      'base': baseCode,
+      'quotes': 'CNY',
+      'date': ?reqDate,
+    });
+    final bytes = await getBytes(uri);
     final row = (jsonDecode(utf8.decode(bytes)) as List).single as Map;
-    if (row['base'] != lookup['code'] ||
+    if (row['base'] != baseCode ||
         row['quote'] != 'CNY' ||
         row['rate'] is! num) {
       throw const FormatException();
     }
     final date = row['date'] as String;
     _day(date);
-    if (lookup['date'] != null &&
-        date.compareTo(lookup['date'] as String) > 0) {
+    if (reqDate != null && date.compareTo(reqDate) > 0) {
       throw const FormatException();
     }
-    final rate = _rate(row['rate'].toString());
-    return {'code': lookup['code'], 'date': date, 'rate': rate};
+    final rate = _formatRateNumber(row['rate'] as num);
+    return {'code': code, 'date': date, 'rate': rate, 'source': sourceName};
+  }
+
+  Future<Json> fetchCoinGecko(String geckoId) async {
+    final isHistorical =
+        reqDate != null && reqDate.compareTo(storeToday) < 0;
+    if (isHistorical) {
+      // Historical crypto lookups MUST hit the historical endpoint and NEVER
+      // stamp today's spot price onto a past date.
+      final uri = Uri.https(
+        'api.coingecko.com',
+        '/api/v3/coins/$geckoId/history',
+        {
+          'date': _toCoinGeckoHistoryDate(reqDate),
+          'localization': 'false',
+        },
+      );
+      final bytes = await getBytes(uri, maxBytes: 262144);
+      final decoded = jsonDecode(utf8.decode(bytes));
+      return parseCoinGeckoHistoricalQuote(
+        code: code,
+        requestedDate: reqDate,
+        decoded: decoded,
+      );
+    }
+    final uri = Uri.https('api.coingecko.com', '/api/v3/simple/price', {
+      'ids': geckoId,
+      'vs_currencies': 'cny',
+      'include_last_updated_at': 'true',
+    });
+    final bytes = await getBytes(uri);
+    final decoded = jsonDecode(utf8.decode(bytes));
+    return parseCoinGeckoLatestQuote(
+      code: code,
+      geckoId: geckoId,
+      decoded: decoded,
+      fallbackToday: storeToday,
+    );
+  }
+
+  Future<Json> fetch() async {
+    final pegBase = _stablecoinPeg[code];
+    if (pegBase != null) {
+      return fetchFrankfurter(pegBase, 'fiat_peg');
+    }
+    final geckoId = _coinGeckoIds[code];
+    if (geckoId != null) {
+      return fetchCoinGecko(geckoId);
+    }
+    return fetchFrankfurter(code, 'frankfurter');
   }
 
   try {
@@ -103,12 +287,13 @@ int _minorForCurrency(
   if (m == null) _invalid('amount', '请检查金额和币种精度');
   final neg = text.startsWith('-');
   final parts = (neg ? text.substring(1) : text).split('.');
-  final whole = int.parse(parts[0]);
+  final whole = BigInt.parse(parts[0]);
   final frac = digits == 0
-      ? 0
-      : int.parse((parts.length > 1 ? parts[1] : '').padRight(digits, '0'));
-  final scale = BigInt.from(10).pow(digits).toInt();
-  final total = (whole * scale + frac) * (neg ? -1 : 1);
+      ? BigInt.zero
+      : BigInt.parse((parts.length > 1 ? parts[1] : '').padRight(digits, '0'));
+  final scale = BigInt.from(10).pow(digits);
+  final absTotal = whole * scale + frac;
+  final total = _safeInt64(neg ? -absTotal : absTotal);
   if (!zero && total == 0) _invalid('amount', '金额须大于零');
   if (!signed && total < 0) _invalid('amount', '金额不能为负');
   return total;
@@ -215,7 +400,9 @@ extension _Rates on _Store {
     final date = p['date'] == null ? today : _req(p, 'date');
     _day(date);
     final lookupDate = date.compareTo(today) > 0 ? today : date;
-    if (method == '_lookup') return {'code': code, 'date': lookupDate};
+    if (method == '_lookup') {
+      return {'code': code, 'date': lookupDate, 'today': today};
+    }
     if (method == 'rates.get') return {'quote': _quote(code, lookupDate)};
     if (!_applyingRemoteSync && date.compareTo(today) > 0) _invalid('date');
     if (method == 'rates.deleteManual') {
@@ -226,7 +413,12 @@ extension _Rates on _Store {
       return {'code': code, 'date': date, 'quote': _quote(code, date)};
     }
     final rate = _rate(_req(p, 'rate'));
-    final source = method == '_cacheRate' ? 'frankfurter' : 'manual';
+    final requestedSource = p['source'] is String ? p['source'] as String : null;
+    final source = method == '_cacheRate'
+        ? (const {'frankfurter', 'coingecko', 'fiat_peg'}.contains(requestedSource)
+              ? requestedSource!
+              : 'frankfurter')
+        : 'manual';
     final fetched = now;
     db.execute('INSERT OR REPLACE INTO rates VALUES(?,?,?,?,?)', [
       code,
@@ -260,14 +452,15 @@ extension _Rates on _Store {
       code,
     ]);
     if (currencies.isEmpty) _fail('UNSUPPORTED_CURRENCY', '请先添加原币');
+    final digits = (currencies.single['digits'] as num).toInt();
     final amount = _req(money, 'amount');
     if (!RegExp(r'^\d{1,12}(?:\.\d{1,8})?$').hasMatch(amount) ||
-        (amount.contains('.') &&
-            amount.split('.').last.length >
-                (currencies.single['digits'] as int)) ||
+        (amount.contains('.') && amount.split('.').last.length > digits) ||
         (!zero && _units(amount) == BigInt.zero)) {
       _invalid('originalMoney', '请检查标价和币种精度');
     }
+    // Enforce unified int64 minor-unit bounds before persisting originalMoney.
+    _minorForCurrency(amount, digits, zero: zero);
     return {'currency': code, 'amount': amount};
   }
 

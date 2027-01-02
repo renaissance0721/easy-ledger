@@ -624,7 +624,7 @@ class _CurrencyRateManagerDialogState extends State<CurrencyRateManagerDialog> {
                         '自动获取最新汇率中...',
                         style: TextStyle(fontSize: 12, color: lc.textSecondary),
                       )
-                    else if (q != null)
+                    else if (q != null) ...[
                       Text(
                         '1 ${c.code} ≈ ¥${q.rate} · ${q.date}',
                         style: TextStyle(
@@ -633,7 +633,18 @@ class _CurrencyRateManagerDialogState extends State<CurrencyRateManagerDialog> {
                           fontWeight: FontWeight.w600,
                           fontFeatures: const [FontFeature.tabularFigures()],
                         ),
-                      )
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
+                        q.source == 'fiat_peg'
+                            ? '${c.code.startsWith('EUR') ? '欧元' : '美元'}锚定参考价 · 非交易所实时成交价'
+                            : LedgerFormat.quoteSourceLabel(q.source),
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: lc.textSecondary,
+                        ),
+                      ),
+                    ]
                     else
                       Text(
                         '暂无在线报价',

@@ -664,8 +664,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.textContaining(AppInfo.displayVersion), findsOneWidget);
-    expect(AppInfo.displayVersion, 'v0.4.18');
-    expect(AppInfo.fullVersion, 'v0.4.18+28');
+    expect(AppInfo.displayVersion, 'v0.4.19');
+    expect(AppInfo.fullVersion, 'v0.4.19+29');
     await tester.tap(find.text('更多选项'));
     await _settleIsolate(tester);
     await tester.ensureVisible(find.text('显示 AI 入口占位'));
@@ -860,7 +860,11 @@ void main() {
     );
     await _settleIsolate(tester);
 
-    // 1. Default global switcher shows 全部账本 (cross-ledger deduplicated: 20 + 100 = 120 in Dec)
+    // 1. Default global switcher opens on 日常账本 (20 in Dec); switching to 全部账本 shows 120, then 旅行账本 shows 100
+    expect(ctrl.activeLedgerId, 'ledger_daily');
+    expect(find.text('¥20.00', findRichText: true), findsWidgets);
+    await tester.runAsync(() => ctrl.setActiveLedger(null));
+    await _settleIsolate(tester);
     expect(find.text('全部账本'), findsWidgets);
     expect(find.text('¥120.00', findRichText: true), findsWidgets);
 
@@ -868,6 +872,7 @@ void main() {
     await tester.tap(find.text('全部账本').first);
     await _settleIsolate(tester);
     await tester.tap(find.text('旅行账本').last);
+    await _settleIsolate(tester);
     await _settleIsolate(tester);
     expect(find.text('¥100.00', findRichText: true), findsWidgets);
 
@@ -882,11 +887,11 @@ void main() {
     );
     expect(find.text('支出环比上期'), findsOneWidget);
 
-    // 3. Transactions page shows advanced filter panel (min/max amount, currency, sort, refund toggle)
+    // 3. Transactions page shows unified filter panel (common + min/max amount, currency, sort, refund toggle)
     await tester.tap(find.text('交易明细').first);
     await _settleIsolate(tester);
     expect(find.text('京都拉面'), findsWidgets);
-    await tester.tap(find.text('高级筛选'));
+    await tester.tap(find.byKey(const Key('tx_filter_toggle_chip')));
     await _settleIsolate(tester);
     expect(find.text('最小金额 (CNY)'), findsOneWidget);
     expect(find.text('仅看退款相关'), findsOneWidget);
@@ -1088,6 +1093,7 @@ void main() {
 
       await addExp('3500.00', '旅行机票', ['ledger_daily']);
       await addExp('1800.00', '旅行酒店', const []);
+      await c.setActiveLedger(null);
       await c.refreshAll();
       return c;
     });
@@ -1870,6 +1876,8 @@ void main() {
       ),
     );
     await _settleIsolate(tester);
+    await tester.tap(find.byKey(const Key('tx_filter_toggle_chip')));
+    await tester.pumpAndSettle();
     final catChipFinder = find.byKey(const Key('tx_category_filter_chip'));
     await tester.ensureVisible(catChipFinder);
     await tester.tap(catChipFinder);

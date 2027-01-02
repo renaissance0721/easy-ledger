@@ -46,7 +46,7 @@ class _Plan {
   _Plan(this.draft);
   void addPocket(String walletId, String currency, int digits, int delta) {
     final key = '$walletId:$currency';
-    pocketDeltas[key] = (pocketDeltas[key] ?? 0) + delta;
+    pocketDeltas[key] = _safeAddInt64(pocketDeltas[key] ?? 0, delta);
     pocketMeta[key] = (wallet: walletId, currency: currency, digits: digits);
   }
 
@@ -758,7 +758,7 @@ extension _Accounting on _Store {
       }
       d['fee'] = fee;
       if (fromCur == 'CNY') {
-        r.deltas[from] = (r.deltas[from] ?? 0) - fromMinor;
+        r.deltas[from] = _safeAddInt64(r.deltas[from] ?? 0, -fromMinor);
       } else {
         r.addPocket(
           fromAcct['wallet'] as String,
@@ -769,7 +769,7 @@ extension _Accounting on _Store {
       }
       if (mode == 'additional' && feeMinor > 0) {
         if (feeCur == 'CNY') {
-          r.deltas[from] = (r.deltas[from] ?? 0) - feeMinor;
+          r.deltas[from] = _safeAddInt64(r.deltas[from] ?? 0, -feeMinor);
         } else {
           r.addPocket(
             fromAcct['wallet'] as String,
@@ -780,7 +780,7 @@ extension _Accounting on _Store {
         }
       }
       if (toCur == 'CNY') {
-        r.deltas[to] = (r.deltas[to] ?? 0) + toMinor;
+        r.deltas[to] = _safeAddInt64(r.deltas[to] ?? 0, toMinor);
       } else {
         r.addPocket(toAcct['wallet'] as String, toCur, toDigits, toMinor);
       }

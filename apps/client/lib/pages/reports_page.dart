@@ -27,6 +27,7 @@ class _ReportsPageState extends State<ReportsPage> {
   String? _walletFilter;
   String? _ledgerFilter;
   bool _ledgerFilterOverridden = false;
+  String _trendKind = 'expense'; // expense | income
   String _categoryKind = 'expense'; // expense | income
 
   TrendReportData? _trend;
@@ -494,7 +495,10 @@ class _ReportsPageState extends State<ReportsPage> {
             // Trend Line Chart Card
             Card(
               child: Padding(
-                padding: const EdgeInsets.all(18),
+                padding: EdgeInsets.symmetric(
+                  horizontal: wide ? 18 : 12,
+                  vertical: 14,
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -525,17 +529,27 @@ class _ReportsPageState extends State<ReportsPage> {
                               ),
                             ],
                           ),
-                          Text(
-                            '已过 ${_trend!.summary.elapsedDays ?? 0} 天 · 有记账 ${_trend!.summary.recordedDays} 天',
-                            style: TextStyle(
-                                fontSize: 12, color: lc.textSecondary),
+                          SegmentedButton<String>(
+                            key: const Key('trend_kind_selector'),
+                            showSelectedIcon: false,
+                            segments: const [
+                              ButtonSegment(value: 'expense', label: Text('支出')),
+                              ButtonSegment(value: 'income', label: Text('收入')),
+                            ],
+                            selected: {_trendKind},
+                            onSelectionChanged: (s) =>
+                                setState(() => _trendKind = s.first),
+                            style: const ButtonStyle(
+                              visualDensity: VisualDensity.compact,
+                            ),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 10),
                     TrendLineChart(
                       report: _trend!,
+                      kind: _trendKind,
                       onSelectPoint: (pt) => _openBreakdown(
                         title: '${pt.date} 明细',
                         singleDate: pt.date,

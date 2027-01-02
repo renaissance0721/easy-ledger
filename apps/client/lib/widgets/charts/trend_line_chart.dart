@@ -4,19 +4,22 @@ import '../../models/ledger_models.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/formatters.dart';
 
-/// Dual-line trend chart supporting:
-/// - hour (day period), day (week/month), month (year)
-/// - zero-filled past points, empty future slots
-/// - negative net expense axis adaptation
-/// - daily average dashed reference line ONLY on day granularity (never mixed onto year/month bars)
-/// - interactive selection tooltip + drill-down callback
+/// Clean full-width single-series trend chart:
+/// - Switchable single series ('expense' or 'income') to avoid scale flattening
+/// - Full horizontal plot width (no left Y-axis tick column)
+/// - Top max-value line & label + dashed average reference line & value
+/// - Dynamic full-width X-axis spanning actual period points (no early-month cramming)
+/// - Sparse collision-free X-axis date labels
+/// - Adaptive non-overflowing tap/drag point inspector
 class TrendLineChart extends StatefulWidget {
   final TrendReportData report;
+  final String kind; // 'expense' | 'income'
   final ValueChanged<TrendPoint>? onSelectPoint;
 
   const TrendLineChart({
     super.key,
     required this.report,
+    this.kind = 'expense',
     this.onSelectPoint,
   });
 
@@ -27,58 +30,48 @@ class TrendLineChart extends StatefulWidget {
 class _TrendLineChartState extends State<TrendLineChart> {
   int? _selectedIndex;
 
+  bool get _isExpense => widget.kind != 'income';
+
   @override
   void didUpdateWidget(covariant TrendLineChart oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.report.points.length != widget.report.points.length ||
         oldWidget.report.summary.startDate != widget.report.summary.startDate ||
-        oldWidget.report.summary.view != widget.report.summary.view) {
+        oldWidget.report.summary.view != widget.report.summary.view ||
+        oldWidget.kind != widget.kind) {
       _selectedIndex = null;
     }
-  }
-
-  /// Computes total slot count including future empty dates in current period.
-  int _totalSlots() {
-    final g = widget.report.granularity;
-    if (g == 'hour') return 24;
-    if (g == 'month') return 12;
-    final startStr = widget.report.summary.startDate;
-    final endStr = widget.report.summary.endDateExclusive;
-    if (startStr != null && endStr != null) {
-      final start = LedgerFormat.parseYmd(startStr);
-      final end = LedgerFormat.parseYmd(endStr);
-      final days = end.difference(start).inDays;
-      if (days > 0 && days <= 366) return math.max(days, widget.report.points.length);
-    }
-    return math.max(1, widget.report.points.length);
   }
 
   void _handlePointer(Offset localPos, double chartWidth) {
     final points = widget.report.points;
     if (points.isEmpty) return;
-    const leftPad = 54.0;
-    const rightPad = 14.0;
-    final plotW = math.max(1.0, chartWidth - leftPad - rightPad);
-    final slots = _totalSlots();
-    final ratio = ((localPos.dx - leftPad) / plotW).clamp(0.0, 1.0);
-    final idx = (ratio * math.max(1, slots - 1)).round();
-    if (idx >= 0 && idx < points.length) {
+    const hPad = 12.0;
+    final plotW = math.max(1.0, chartWidth - hPad * 2);
+    final count = points.length;
+    final idx = count <= 1
+        ? 0
+        : (((localPos.dx - hPad) / plotW).clamp(0.0, 1.0) * (count - 1)).round();
+    if (idx >= 0 && idx < count && idx != _selectedIndex) {
       setState(() => _selectedIndex = idx);
     }
   }
+
+  double _valueOf(TrendPoint pt) =>
+      _isExpense ? pt.expenseDouble : pt.incomeDouble;
+
+  String _rawAmountOf(TrendPoint pt) => _isExpense ? pt.expense : pt.income;
 
   @override
   Widget build(BuildContext context) {
     final lc = context.ledgerColors;
     final points = widget.report.points;
-    final showDailyAvgLine = widget.report.granularity == 'day' &&
-        widget.report.summary.dailyAvgExpense != null;
-    final dailyAvg =
-        double.tryParse(widget.report.summary.dailyAvgExpense ?? '') ?? 0.0;
+    final seriesColor = _isExpense ? lc.expense : lc.income;
+    final seriesLabel = _isExpense ? '支出' : '收入';
 
     if (points.isEmpty) {
       return SizedBox(
-        height: 190,
+        height: 180,
         child: Center(
           child: Text(
             '当前周期暂无收支数据',
@@ -88,39 +81,104 @@ class _TrendLineChartState extends State<TrendLineChart> {
       );
     }
 
+    final values = points.map(_valueOf).toList();
+    final totalRaw = _isExpense
+        ? widget.report.summary.expense
+        : widget.report.summary.income;
+
+    // Average matches the granularity: dailyAvg for day granularity; per-slot average for month/hour.
+    final double avgVal;
+    final String avgText;
+    final String avgCaption;
+    if (widget.report.granularity == 'day') {
+      final rawAvg = _isExpense
+          ? widget.report.summary.dailyAvgExpense
+          : widget.report.summary.dailyAvgIncome;
+      avgVal = double.tryParse(rawAvg ?? '') ??
+          (values.fold<double>(0.0, (a, b) => a + b) / values.length);
+      avgText = LedgerFormat.money(rawAvg ?? avgVal.toStringAsFixed(2));
+      avgCaption = '日均$seriesLabel';
+    } else {
+      final sum = values.fold<double>(0.0, (a, b) => a + b);
+      avgVal = values.isEmpty ? 0.0 : sum / values.length;
+      avgText = LedgerFormat.money(avgVal.toStringAsFixed(2));
+      avgCaption =
+          widget.report.granularity == 'month' ? '月均$seriesLabel' : '时均$seriesLabel';
+    }
+
     final selectedPoint = (_selectedIndex != null && _selectedIndex! < points.length)
         ? points[_selectedIndex!]
         : null;
 
+    final sameMonth = widget.report.granularity == 'day' &&
+        points.length >= 2 &&
+        points.first.date.length >= 7 &&
+        points.last.date.length >= 7 &&
+        points.first.date.substring(0, 7) == points.last.date.substring(0, 7);
+    final crossYear = points.length >= 2 &&
+        points.first.date.length >= 4 &&
+        points.last.date.length >= 4 &&
+        points.first.date.substring(0, 4) != points.last.date.substring(0, 4);
+
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Legend & selected point inspector
+        // Top summary block (Total + Average, wrap-safe for narrow screens & large text scale)
         Wrap(
-          spacing: 14,
-          runSpacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          runSpacing: 4,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.end,
           children: [
-            _LegendDot(color: lc.expense, label: '支出'),
-            _LegendDot(color: lc.income, label: '收入'),
-            if (showDailyAvgLine)
-              _LegendDot(
-                color: lc.warning,
-                label:
-                    '日均支出 ${LedgerFormat.money(widget.report.summary.dailyAvgExpense!)}',
-                dashed: true,
-              ),
-            if (widget.report.granularity == 'month')
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '总$seriesLabel：${LedgerFormat.money(totalRaw)}',
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _DashedMiniSwatch(color: lc.warning),
+                    const SizedBox(width: 5),
+                    Flexible(
+                      child: Text(
+                        '$avgCaption：$avgText',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: lc.textSecondary,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            if (widget.report.summary.elapsedDays != null)
               Text(
-                '按月汇总 · 日均见上方指标卡',
-                style: TextStyle(fontSize: 11.5, color: lc.textSecondary),
+                '${widget.report.summary.recordedDays}/${widget.report.summary.elapsedDays} 天有记账',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: lc.textSecondary,
+                ),
               ),
           ],
         ),
+
+        // Compact non-overflowing point inspector when user taps/drags
         if (selectedPoint != null) ...[
           const SizedBox(height: 10),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            key: const Key('trend_selected_inspector'),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
             decoration: BoxDecoration(
               color: lc.surfaceSubtle,
               borderRadius: BorderRadius.circular(10),
@@ -128,79 +186,96 @@ class _TrendLineChartState extends State<TrendLineChart> {
             ),
             child: Row(
               children: [
-                Text(
-                  _friendlyDateLabel(selectedPoint.date, widget.report.granularity),
-                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(width: 12),
-                Text(
-                  '支 ${LedgerFormat.money(selectedPoint.expense)}',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: lc.expense,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+                Expanded(
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 2,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        _friendlyDateLabel(
+                          selectedPoint.date,
+                          widget.report.granularity,
+                        ),
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      Text(
+                        '$seriesLabel ${LedgerFormat.money(_rawAmountOf(selectedPoint))}',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: seriesColor,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      Text(
+                        '${selectedPoint.transactionCount} 笔',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: lc.textSecondary,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(width: 10),
-                Text(
-                  '收 ${LedgerFormat.money(selectedPoint.income)}',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: lc.income,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Text(
-                  '${selectedPoint.transactionCount} 笔',
-                  style: TextStyle(fontSize: 12, color: lc.textSecondary),
-                ),
-                const Spacer(),
                 if (widget.onSelectPoint != null &&
                     widget.report.granularity == 'day' &&
-                    selectedPoint.transactionCount > 0)
+                    selectedPoint.transactionCount > 0) ...[
+                  const SizedBox(width: 6),
                   TextButton(
                     onPressed: () => widget.onSelectPoint!(selectedPoint),
                     style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
                       minimumSize: Size.zero,
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
                     child: const Text('查看明细', style: TextStyle(fontSize: 12)),
                   ),
+                ],
               ],
             ),
           ),
         ],
-        const SizedBox(height: 12),
+
+        const SizedBox(height: 8),
         LayoutBuilder(
           builder: (context, constraints) {
             return GestureDetector(
-              onTapDown: (d) => _handlePointer(d.localPosition, constraints.maxWidth),
+              behavior: HitTestBehavior.opaque,
+              onTapDown: (d) =>
+                  _handlePointer(d.localPosition, constraints.maxWidth),
               onHorizontalDragUpdate: (d) =>
                   _handlePointer(d.localPosition, constraints.maxWidth),
               child: MouseRegion(
-                onHover: (e) => _handlePointer(e.localPosition, constraints.maxWidth),
+                onHover: (e) =>
+                    _handlePointer(e.localPosition, constraints.maxWidth),
                 child: SizedBox(
-                  height: 220,
+                  height: 205,
                   width: double.infinity,
                   child: CustomPaint(
-                    painter: _TrendPainter(
+                    key: const Key('trend_line_chart_canvas'),
+                    painter: _SingleSeriesTrendPainter(
                       points: points,
-                      totalSlots: _totalSlots(),
+                      values: values,
                       granularity: widget.report.granularity,
+                      sameMonth: sameMonth,
+                      crossYear: crossYear,
                       selectedIndex: _selectedIndex,
-                      showDailyAvgLine: showDailyAvgLine,
-                      dailyAvg: dailyAvg,
-                      expenseColor: lc.expense,
-                      incomeColor: lc.income,
+                      avgVal: avgVal,
+                      seriesColor: seriesColor,
                       avgColor: lc.warning,
                       gridColor: lc.borderSubtle,
                       labelColor: lc.textSecondary,
-                      surfaceColor: Theme.of(context).cardTheme.color ?? Colors.white,
-                      fontFamily: DefaultTextStyle.of(context).style.fontFamily,
+                      surfaceColor:
+                          Theme.of(context).cardTheme.color ?? Colors.white,
+                      fontFamily:
+                          DefaultTextStyle.of(context).style.fontFamily,
                     ),
                   ),
                 ),
@@ -220,68 +295,48 @@ class _TrendLineChartState extends State<TrendLineChart> {
   }
 }
 
-class _LegendDot extends StatelessWidget {
+class _DashedMiniSwatch extends StatelessWidget {
   final Color color;
-  final String label;
-  final bool dashed;
 
-  const _LegendDot({
-    required this.color,
-    required this.label,
-    this.dashed = false,
-  });
+  const _DashedMiniSwatch({required this.color});
 
   @override
   Widget build(BuildContext context) {
-    final lc = context.ledgerColors;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (dashed)
-          Row(
-            children: [
-              Container(width: 5, height: 2, color: color),
-              const SizedBox(width: 2),
-              Container(width: 5, height: 2, color: color),
-            ],
-          )
-        else
-          Container(
-            width: 10,
-            height: 10,
-            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-          ),
-        const SizedBox(width: 6),
-        Text(label, style: TextStyle(fontSize: 12, color: lc.textSecondary)),
+        Container(width: 5, height: 1.8, color: color),
+        const SizedBox(width: 2),
+        Container(width: 5, height: 1.8, color: color),
       ],
     );
   }
 }
 
-class _TrendPainter extends CustomPainter {
+class _SingleSeriesTrendPainter extends CustomPainter {
   final List<TrendPoint> points;
-  final int totalSlots;
+  final List<double> values;
   final String granularity;
+  final bool sameMonth;
+  final bool crossYear;
   final int? selectedIndex;
-  final bool showDailyAvgLine;
-  final double dailyAvg;
-  final Color expenseColor;
-  final Color incomeColor;
+  final double avgVal;
+  final Color seriesColor;
   final Color avgColor;
   final Color gridColor;
   final Color labelColor;
   final Color surfaceColor;
   final String? fontFamily;
 
-  _TrendPainter({
+  _SingleSeriesTrendPainter({
     required this.points,
-    required this.totalSlots,
+    required this.values,
     required this.granularity,
+    required this.sameMonth,
+    required this.crossYear,
     required this.selectedIndex,
-    required this.showDailyAvgLine,
-    required this.dailyAvg,
-    required this.expenseColor,
-    required this.incomeColor,
+    required this.avgVal,
+    required this.seriesColor,
     required this.avgColor,
     required this.gridColor,
     required this.labelColor,
@@ -291,142 +346,151 @@ class _TrendPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    const leftPad = 54.0;
-    const rightPad = 14.0;
-    const topPad = 14.0;
-    const bottomPad = 28.0;
+    const leftPad = 12.0;
+    const rightPad = 12.0;
+    const topPad = 24.0;
+    const bottomPad = 26.0;
 
     final plotRect = Rect.fromLTWH(
       leftPad,
       topPad,
-      math.max(1, size.width - leftPad - rightPad),
-      math.max(1, size.height - topPad - bottomPad),
+      math.max(1.0, size.width - leftPad - rightPad),
+      math.max(1.0, size.height - topPad - bottomPad),
     );
 
-    double minVal = 0.0;
-    double maxVal = 0.0;
-    for (final p in points) {
-      minVal = math.min(minVal, math.min(p.expenseDouble, p.incomeDouble));
-      maxVal = math.max(maxVal, math.max(p.expenseDouble, p.incomeDouble));
+    double dataMax = values.first;
+    double dataMin = values.first;
+    for (final v in values) {
+      if (v > dataMax) dataMax = v;
+      if (v < dataMin) dataMin = v;
     }
-    if (showDailyAvgLine) {
-      minVal = math.min(minVal, dailyAvg);
-      maxVal = math.max(maxVal, dailyAvg);
-    }
+
+    double minVal = math.min(0.0, math.min(dataMin, avgVal));
+    double maxVal = math.max(0.0, math.max(dataMax, avgVal));
     if (maxVal == minVal) {
       maxVal = 100.0;
-    } else {
-      final pad = (maxVal - minVal) * 0.14;
-      maxVal += pad;
-      if (minVal < 0) minVal -= pad;
+    } else if (minVal < 0) {
+      minVal -= (maxVal - minVal) * 0.08;
     }
     final range = math.max(1e-6, maxVal - minVal);
 
     double yFor(double v) =>
         plotRect.bottom - ((v - minVal) / range) * plotRect.height;
 
-    final denom = math.max(1, totalSlots - 1);
-    double xFor(int i) =>
-        totalSlots <= 1 ? plotRect.center.dx : plotRect.left + (i / denom) * plotRect.width;
+    final count = points.length;
+    final denom = math.max(1, count - 1);
+    double xFor(int i) => count <= 1
+        ? plotRect.center.dx
+        : plotRect.left + (i / denom) * plotRect.width;
 
-    // Grid lines & Y-axis labels
-    final gridPaint = Paint()
+    // 1. Top reference line & peak value label (handles positive, zero, and all-negative series)
+    final linePaint = Paint()
       ..color = gridColor
       ..strokeWidth = 1;
-    const ticks = 4;
-    for (int t = 0; t <= ticks; t++) {
-      final v = minVal + (range * t / ticks);
-      final y = yFor(v);
-      canvas.drawLine(Offset(plotRect.left, y), Offset(plotRect.right, y), gridPaint);
+    canvas.drawLine(
+      Offset(plotRect.left, plotRect.top),
+      Offset(plotRect.right, plotRect.top),
+      linePaint,
+    );
+    if (dataMax < 0) {
+      // All values are negative: keep 0 reference at top and explicitly label actual peak value.
       _drawText(
         canvas,
-        _shortAxisVal(v),
-        Offset(plotRect.left - 8, y - 6),
+        '0',
+        Offset(plotRect.right, plotRect.top - 16),
         alignRight: true,
+        color: labelColor,
+        fontSize: 10.5,
+      );
+      final peakY = yFor(dataMax).clamp(plotRect.top + 14, plotRect.bottom - 14);
+      _drawText(
+        canvas,
+        '高 ${_fmtPeak(dataMax)}',
+        Offset(plotRect.left, peakY - 13),
+        color: seriesColor,
+        fontSize: 10.5,
+        weight: FontWeight.w600,
+      );
+    } else {
+      final peakText = dataMax > 0 ? _fmtPeak(dataMax) : '0';
+      _drawText(
+        canvas,
+        peakText,
+        Offset(plotRect.right, plotRect.top - 16),
+        alignRight: true,
+        color: labelColor,
+        fontSize: 11,
+        weight: FontWeight.w600,
       );
     }
 
-    // Stronger zero baseline when negative values exist
-    final zeroY = yFor(0);
-    if (minVal < 0) {
+    // 2. Bottom baseline & zero line
+    final zeroY = yFor(0.0);
+    canvas.drawLine(
+      Offset(plotRect.left, plotRect.bottom),
+      Offset(plotRect.right, plotRect.bottom),
+      linePaint,
+    );
+    if (minVal < 0 && (zeroY - plotRect.bottom).abs() > 2) {
       canvas.drawLine(
         Offset(plotRect.left, zeroY),
         Offset(plotRect.right, zeroY),
         Paint()
-          ..color = labelColor.withValues(alpha: 0.5)
-          ..strokeWidth = 1.2,
+          ..color = labelColor.withValues(alpha: 0.45)
+          ..strokeWidth = 1.0,
       );
     }
 
-    // Future shaded region if current period hasn't ended
-    if (points.length < totalSlots && totalSlots > 1) {
-      final futureStartX = xFor(points.length - 1);
-      canvas.drawRect(
-        Rect.fromLTRB(futureStartX, plotRect.top, plotRect.right, plotRect.bottom),
-        Paint()..color = gridColor.withValues(alpha: 0.22),
+    // 3. Horizontal dashed average line + inline average value label
+    final ay = yFor(avgVal).clamp(plotRect.top, plotRect.bottom);
+    final dashPaint = Paint()
+      ..color = avgColor.withValues(alpha: 0.85)
+      ..strokeWidth = 1.3;
+    const dashW = 5.0;
+    const gapW = 4.0;
+    double cx = plotRect.left;
+    while (cx < plotRect.right) {
+      final next = math.min(cx + dashW, plotRect.right);
+      canvas.drawLine(Offset(cx, ay), Offset(next, ay), dashPaint);
+      cx += dashW + gapW;
+    }
+    if (avgVal != 0) {
+      // Place average label neatly near right end without colliding with peak label
+      final avgLabelY = (ay - plotRect.top) < 18 ? ay + 3 : ay - 14;
+      _drawText(
+        canvas,
+        '均 ${_fmtPeak(avgVal)}',
+        Offset(plotRect.right, avgLabelY),
+        alignRight: true,
+        color: avgColor,
+        fontSize: 10,
+        weight: FontWeight.w600,
       );
     }
 
-    // Daily average dashed reference line (day granularity only)
-    if (showDailyAvgLine) {
-      final ay = yFor(dailyAvg);
-      final dashPaint = Paint()
-        ..color = avgColor.withValues(alpha: 0.85)
-        ..strokeWidth = 1.5;
-      const dashW = 6.0;
-      const gapW = 4.0;
-      double cx = plotRect.left;
-      while (cx < plotRect.right) {
-        final next = math.min(cx + dashW, plotRect.right);
-        canvas.drawLine(Offset(cx, ay), Offset(next, ay), dashPaint);
-        cx += dashW + gapW;
-      }
-    }
+    // 4. Series line, subtle gradient fill & circular point markers
+    final pts = [
+      for (int i = 0; i < count; i++) Offset(xFor(i), yFor(values[i])),
+    ];
+    _drawSeries(canvas, plotRect, zeroY, pts, seriesColor);
 
-    // Draw series (income then expense so expense stays crisp on top)
-    _drawSeries(
-      canvas,
-      plotRect,
-      zeroY,
-      points.asMap().entries.map((e) => Offset(xFor(e.key), yFor(e.value.incomeDouble))).toList(),
-      incomeColor,
-    );
-    _drawSeries(
-      canvas,
-      plotRect,
-      zeroY,
-      points.asMap().entries.map((e) => Offset(xFor(e.key), yFor(e.value.expenseDouble))).toList(),
-      expenseColor,
-    );
-
-    // Selected vertical guide & highlight dots
-    if (selectedIndex != null && selectedIndex! < points.length) {
+    // 5. Selected vertical guide & focus halo
+    if (selectedIndex != null && selectedIndex! < count) {
       final i = selectedIndex!;
-      final sx = xFor(i);
+      final sx = pts[i].dx;
       canvas.drawLine(
         Offset(sx, plotRect.top),
         Offset(sx, plotRect.bottom),
         Paint()
-          ..color = labelColor.withValues(alpha: 0.45)
+          ..color = seriesColor.withValues(alpha: 0.45)
           ..strokeWidth = 1.2,
       );
-      _drawFocusDot(canvas, Offset(sx, yFor(points[i].incomeDouble)), incomeColor);
-      _drawFocusDot(canvas, Offset(sx, yFor(points[i].expenseDouble)), expenseColor);
+      canvas.drawCircle(pts[i], 6.5, Paint()..color = surfaceColor);
+      canvas.drawCircle(pts[i], 4.8, Paint()..color = seriesColor);
     }
 
-    // X-axis labels
-    final labelStep = math.max(1, (totalSlots / 6).ceil());
-    for (int i = 0; i < points.length; i++) {
-      if (i == 0 || i == points.length - 1 || i % labelStep == 0) {
-        final label = _xLabel(points[i].date, granularity);
-        _drawText(
-          canvas,
-          label,
-          Offset(xFor(i), plotRect.bottom + 8),
-          centerX: true,
-        );
-      }
-    }
+    // 6. Sparse collision-free X-axis date labels
+    _drawSparseXLabels(canvas, plotRect, xFor);
   }
 
   void _drawSeries(
@@ -438,9 +502,11 @@ class _TrendPainter extends CustomPainter {
   ) {
     if (pts.isEmpty) return;
     if (pts.length == 1) {
-      canvas.drawCircle(pts.first, 4, Paint()..color = color);
+      canvas.drawCircle(pts.first, 5, Paint()..color = surfaceColor);
+      canvas.drawCircle(pts.first, 3.6, Paint()..color = color);
       return;
     }
+
     final linePath = Path()..moveTo(pts.first.dx, pts.first.dy);
     for (int i = 1; i < pts.length; i++) {
       linePath.lineTo(pts[i].dx, pts[i].dy);
@@ -457,7 +523,7 @@ class _TrendPainter extends CustomPainter {
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: [
-            color.withValues(alpha: 0.16),
+            color.withValues(alpha: 0.14),
             color.withValues(alpha: 0.01),
           ],
         ).createShader(plotRect),
@@ -467,75 +533,170 @@ class _TrendPainter extends CustomPainter {
       linePath,
       Paint()
         ..color = color
-        ..strokeWidth = 2.2
+        ..strokeWidth = 1.9
         ..style = PaintingStyle.stroke
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round,
     );
 
-    // Draw subtle point markers for sparse series or non-zero points
-    final dotPaint = Paint()..color = color;
+    // Crisp bordered node dots (matches clean Shark-style visual density)
+    final borderPaint = Paint()
+      ..color = color
+      ..strokeWidth = 1.4
+      ..style = PaintingStyle.stroke;
+    final fillZeroPaint = Paint()..color = surfaceColor;
+    final fillActivePaint = Paint()..color = color.withValues(alpha: 0.28);
+
+    final showAllDots = pts.length <= 35;
     for (int i = 0; i < pts.length; i++) {
-      if (pts.length <= 14 ||
-          (pts[i].dy - zeroY).abs() > 1.5 ||
-          i == pts.length - 1) {
-        canvas.drawCircle(pts[i], 3, dotPaint);
+      final nonZero = values[i].abs() > 1e-6;
+      if (!showAllDots && !nonZero && i != 0 && i != pts.length - 1) continue;
+      final r = pts.length > 24 ? 2.6 : 3.2;
+      canvas.drawCircle(pts[i], r, fillZeroPaint);
+      if (nonZero) {
+        canvas.drawCircle(pts[i], r, fillActivePaint);
       }
+      canvas.drawCircle(pts[i], r, borderPaint);
     }
   }
 
-  void _drawFocusDot(Canvas canvas, Offset center, Color color) {
-    canvas.drawCircle(center, 6, Paint()..color = surfaceColor);
-    canvas.drawCircle(
-      center,
-      4.5,
-      Paint()..color = color,
-    );
+  void _drawSparseXLabels(
+    Canvas canvas,
+    Rect plotRect,
+    double Function(int) xFor,
+  ) {
+    final count = points.length;
+    if (count == 0) return;
+    const minSpacingPx = 44.0;
+    final maxTicks = (plotRect.width / minSpacingPx).floor().clamp(2, 7);
+
+    final indices = <int>[];
+    if (count <= maxTicks) {
+      for (int i = 0; i < count; i++) {
+        indices.add(i);
+      }
+    } else {
+      indices.add(0);
+      final interiorSlots = maxTicks - 2;
+      for (int s = 1; s <= interiorSlots; s++) {
+        final idx = ((count - 1) * s / (maxTicks - 1)).round();
+        if (idx > indices.last && idx < count - 1) {
+          indices.add(idx);
+        }
+      }
+      indices.add(count - 1);
+    }
+
+    // Final pixel-distance guard so labels never overlap even on very narrow widths
+    double? lastPaintedRight;
+    final lastIdx = indices.last;
+    for (int k = 0; k < indices.length; k++) {
+      final i = indices[k];
+      final text = _xLabel(points[i].date);
+      final tp = _layoutText(text, color: labelColor, fontSize: 10.5);
+      final rawX = xFor(i);
+      double dx;
+      if (count == 1) {
+        dx = rawX - tp.width / 2;
+      } else if (i == 0) {
+        dx = plotRect.left;
+      } else if (i == lastIdx) {
+        dx = plotRect.right - tp.width;
+      } else {
+        dx = (rawX - tp.width / 2)
+            .clamp(plotRect.left, plotRect.right - tp.width);
+      }
+
+      if (lastPaintedRight != null && dx < lastPaintedRight + 8) {
+        // Always prioritize keeping the last label; skip only interior collisions
+        if (i != lastIdx) continue;
+      }
+      // If an interior label would collide with the final right-edge label, skip it
+      if (i != lastIdx && count > 1) {
+        final lastTp = _layoutText(_xLabel(points[lastIdx].date),
+            color: labelColor, fontSize: 10.5);
+        final lastLeft = plotRect.right - lastTp.width;
+        if (dx + tp.width + 8 > lastLeft) continue;
+      }
+
+      tp.paint(canvas, Offset(dx, plotRect.bottom + 8));
+      lastPaintedRight = dx + tp.width;
+    }
+  }
+
+  TextPainter _layoutText(
+    String text, {
+    required Color color,
+    double fontSize = 10.5,
+    FontWeight weight = FontWeight.normal,
+  }) {
+    return TextPainter(
+      text: TextSpan(
+        text: text,
+        style: TextStyle(
+          fontFamily: fontFamily,
+          fontSize: fontSize,
+          fontWeight: weight,
+          color: color,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
   }
 
   void _drawText(
     Canvas canvas,
     String text,
     Offset pos, {
+    required Color color,
     bool alignRight = false,
-    bool centerX = false,
+    double fontSize = 10.5,
+    FontWeight weight = FontWeight.normal,
   }) {
-    final tp = TextPainter(
-      text: TextSpan(
-        text: text,
-        style: TextStyle(
-          fontFamily: fontFamily,
-          fontSize: 10.5,
-          color: labelColor,
-          fontFeatures: const [FontFeature.tabularFigures()],
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    var dx = pos.dx;
-    if (alignRight) dx -= tp.width;
-    if (centerX) dx -= tp.width / 2;
+    final tp = _layoutText(
+      text,
+      color: color,
+      fontSize: fontSize,
+      weight: weight,
+    );
+    final dx = alignRight ? pos.dx - tp.width : pos.dx;
     tp.paint(canvas, Offset(dx, pos.dy));
   }
 
-  String _shortAxisVal(double v) {
-    if (v.abs() >= 10000) return '${(v / 10000).toStringAsFixed(1)}万';
-    if (v.abs() >= 1000) return '${(v / 1000).toStringAsFixed(1)}k';
-    return v.toStringAsFixed(v == v.roundToDouble() ? 0 : 1);
+  String _fmtPeak(double v) {
+    final rounded = (v * 100).round() / 100;
+    if ((rounded - rounded.roundToDouble()).abs() < 1e-6) {
+      return rounded.toStringAsFixed(0);
+    }
+    return rounded.toStringAsFixed(2).replaceFirst(RegExp(r'0$'), '');
   }
 
-  String _xLabel(String raw, String granularity) {
-    if (granularity == 'hour' && raw.length >= 13) return '${raw.substring(11, 13)}时';
-    if (granularity == 'month' && raw.length >= 7) return '${int.tryParse(raw.substring(5, 7)) ?? raw}月';
-    if (raw.length >= 10) return raw.substring(5, 10);
+  String _xLabel(String raw) {
+    if (granularity == 'hour' && raw.length >= 13) {
+      return raw.substring(11, 13);
+    }
+    if (granularity == 'month' && raw.length >= 7) {
+      if (crossYear) return '${raw.substring(0, 4)}/${raw.substring(5, 7)}';
+      return '${int.tryParse(raw.substring(5, 7)) ?? raw}月';
+    }
+    if (raw.length >= 10) {
+      if (sameMonth) return raw.substring(8, 10);
+      if (crossYear) {
+        return '${raw.substring(2, 4)}/${raw.substring(5, 7)}/${raw.substring(8, 10)}';
+      }
+      return raw.substring(5, 10);
+    }
     return raw;
   }
 
   @override
-  bool shouldRepaint(covariant _TrendPainter old) =>
+  bool shouldRepaint(covariant _SingleSeriesTrendPainter old) =>
       old.points != points ||
+      old.values != values ||
       old.selectedIndex != selectedIndex ||
-      old.dailyAvg != dailyAvg ||
-      old.showDailyAvgLine != showDailyAvgLine ||
-      old.totalSlots != totalSlots;
+      old.avgVal != avgVal ||
+      old.seriesColor != seriesColor ||
+      old.sameMonth != sameMonth ||
+      old.crossYear != crossYear;
 }

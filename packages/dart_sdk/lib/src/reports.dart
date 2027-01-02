@@ -260,17 +260,17 @@ extension _Reports on _Store {
         (curRows[i]['code'] as String).toUpperCase(): i,
     };
 
-    final expByCur = <String, int>{};
-    final incByCur = <String, int>{};
+    final expByCur = <String, BigInt>{};
+    final incByCur = <String, BigInt>{};
 
     void addExp(String cur, int minor) {
       if (minor == 0) return;
-      expByCur[cur] = (expByCur[cur] ?? 0) + minor;
+      expByCur[cur] = (expByCur[cur] ?? BigInt.zero) + BigInt.from(minor);
     }
 
     void addInc(String cur, int minor) {
       if (minor == 0) return;
-      incByCur[cur] = (incByCur[cur] ?? 0) + minor;
+      incByCur[cur] = (incByCur[cur] ?? BigInt.zero) + BigInt.from(minor);
     }
 
     for (final r in list) {
@@ -353,14 +353,21 @@ extension _Reports on _Store {
 
     return [
       for (final code in codes)
-        if ((expByCur[code] ?? 0) != 0 || (incByCur[code] ?? 0) != 0)
+        if ((expByCur[code] ?? BigInt.zero) != BigInt.zero ||
+            (incByCur[code] ?? BigInt.zero) != BigInt.zero)
           {
             'currency': code,
             'digits': digitsMap[code] ?? 2,
-            'expense': _fmtDigits(expByCur[code] ?? 0, digitsMap[code] ?? 2),
-            'income': _fmtDigits(incByCur[code] ?? 0, digitsMap[code] ?? 2),
-            'net': _fmtDigits(
-              (incByCur[code] ?? 0) - (expByCur[code] ?? 0),
+            'expense': _fmtBigDigits(
+              expByCur[code] ?? BigInt.zero,
+              digitsMap[code] ?? 2,
+            ),
+            'income': _fmtBigDigits(
+              incByCur[code] ?? BigInt.zero,
+              digitsMap[code] ?? 2,
+            ),
+            'net': _fmtBigDigits(
+              (incByCur[code] ?? BigInt.zero) - (expByCur[code] ?? BigInt.zero),
               digitsMap[code] ?? 2,
             ),
           },
@@ -565,7 +572,7 @@ extension _Reports on _Store {
       'nextCursor': offset >= list.length - limit
           ? null
           : '$revision:${offset + limit}',
-      if (!trash) 'summary': _totals(list),
+      if (!trash && p['skipSummary'] != true) 'summary': _totals(list),
     };
   }
 

@@ -8,6 +8,8 @@ const _types = {
   'alipay': '支付宝',
   'wise': 'Wise',
   'paypal': 'PayPal',
+  'crypto_exchange': '交易所',
+  'crypto_card': 'U卡',
   'merchant_withdrawable': '可提现余额账户',
   'merchant': '不可提现余额账户',
   'custom': '自定义钱包',
@@ -117,7 +119,10 @@ extension _Catalog on _Store {
           _units(absStr) * _units(factor) * BigInt.from(100),
           _scale(absStr) * _scale(factor),
         );
-        cnyCents = (balMinor < 0 ? -n : n).toInt();
+        final signedN = balMinor < 0 ? -n : n;
+        cnyCents = (signedN <= _maxInt64 && signedN >= _minInt64)
+            ? signedN.toInt()
+            : null;
       }
       (out[wid] ??= []).add({
         'currency': code,

@@ -48,6 +48,7 @@ class _WalletPocketsModalState extends State<WalletPocketsModal> {
 
   String _fxFromCur = 'CNY';
   String _fxToCur = 'USD';
+  bool _fxCurInitialized = false;
   final _fxFromCtrl = TextEditingController();
   final _fxToCtrl = TextEditingController();
   final _fxFeeCtrl = TextEditingController();
@@ -55,6 +56,7 @@ class _WalletPocketsModalState extends State<WalletPocketsModal> {
   String _fxFeeMode = 'none'; // none | included | additional
   String _fxFeeCur = 'CNY';
   String _fxFeeCategoryId = 'cat_fee';
+  String? _fxLedgerId;
   bool _fxFeeCurCustomized = false;
   DateTime _fxOccurredAt = DateTime.now();
 
@@ -258,8 +260,10 @@ class _WalletPocketsModalState extends State<WalletPocketsModal> {
     });
     try {
       final feeCur = _fxFeeCurCustomized ? _fxFeeCur : _fxFromCur;
+      final targetLedgerId = _fxLedgerId ?? ctrl.activeLedgerId ?? 'ledger_daily';
       final pv = await ctrl.ledger.call('transactions.preview', {
         'type': 'transfer',
+        'ledgerId': targetLedgerId,
         'occurredAt': EasyLedger.timestamp(_fxOccurredAt),
         'fromAccountId': w.accountId,
         'toAccountId': w.accountId,
@@ -341,6 +345,29 @@ class _WalletPocketsModalState extends State<WalletPocketsModal> {
     _addCurrency ??= availableToAdd.firstOrNull?.code;
 
     final allCodes = ctrl.currencies.map((c) => c.code).toList();
+    if (!_fxCurInitialized) {
+      _fxCurInitialized = true;
+      final walletCodes = <String>[];
+      void addCode(String code) {
+        if (allCodes.contains(code) && !walletCodes.contains(code)) {
+          walletCodes.add(code);
+        }
+      }
+
+      if (!w.hideCny) addCode('CNY');
+      for (final p in w.pockets) {
+        addCode(p.currency);
+      }
+      if (walletCodes.isNotEmpty) {
+        _fxFromCur = walletCodes.first;
+        _fxToCur = walletCodes.length >= 2
+            ? walletCodes[1]
+            : allCodes.firstWhere(
+                (c) => c != _fxFromCur,
+                orElse: () => _fxFromCur,
+              );
+      }
+    }
     if (!allCodes.contains(_fxFromCur)) _fxFromCur = 'CNY';
     if (!allCodes.contains(_fxToCur) || _fxToCur == _fxFromCur) {
       _fxToCur = allCodes.firstWhere(
@@ -350,6 +377,16 @@ class _WalletPocketsModalState extends State<WalletPocketsModal> {
     }
     if (!_fxFeeCurCustomized || !allCodes.contains(_fxFeeCur)) {
       _fxFeeCur = _fxFromCur;
+    }
+    final activeLedgers = ctrl.ledgers;
+    if (_fxLedgerId == null ||
+        !activeLedgers.any((l) => l.id == _fxLedgerId)) {
+      _fxLedgerId = (ctrl.activeLedgerId != null &&
+              activeLedgers.any((l) => l.id == ctrl.activeLedgerId))
+          ? ctrl.activeLedgerId
+          : (activeLedgers.any((l) => l.id == 'ledger_daily')
+              ? 'ledger_daily'
+              : (activeLedgers.firstOrNull?.id ?? 'ledger_daily'));
     }
     final expenseCats = (ctrl.categories?.items ?? const <CategoryNode>[])
         .where((c) => c.kind == 'expense')
@@ -722,6 +759,24 @@ class _WalletPocketsModalState extends State<WalletPocketsModal> {
                         ),
                       ),
                     ),
+                    if (activeLedgers.length > 1) ...[
+                      const SizedBox(height: 10),
+                      AnchoredDropdownField<String>(
+                        toggleKey: const Key('fx_ledger_picker_toggle'),
+                        value: _fxLedgerId!,
+                        decoration: const InputDecoration(
+                          labelText: '所属账本',
+                          isDense: true,
+                        ),
+                        options: [
+                          for (final l in activeLedgers)
+                            AnchoredOption(value: l.id, label: l.name),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) setState(() => _fxLedgerId = v);
+                        },
+                      ),
+                    ],
                     const SizedBox(height: 10),
                     TextField(
                       controller: _fxNoteCtrl,
@@ -1301,6 +1356,7 @@ class _PaymentChannelEditorModalState extends State<PaymentChannelEditorModal> {
     (name: 'Google Pay', icon: 'google_pay', color: '#2563EB'),
     (name: 'Wise', icon: 'wise', color: '#0D9488'),
     (name: 'PayPal', icon: 'paypal', color: '#1D4ED8'),
+    (name: 'U卡', icon: 'ucard', color: '#0EA5E9'),
     (name: 'Link', icon: 'link', color: '#059669'),
     (name: '美团支付', icon: 'meituan', color: '#D97706'),
   ];

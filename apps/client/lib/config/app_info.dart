@@ -9,12 +9,12 @@ class AppInfo {
 
   static const String version = String.fromEnvironment(
     'APP_VERSION',
-    defaultValue: '0.4.18',
+    defaultValue: '0.4.19',
   );
 
   static const String buildNumber = String.fromEnvironment(
     'APP_BUILD',
-    defaultValue: '28',
+    defaultValue: '29',
   );
 
   /// e.g. `v0.1.1`

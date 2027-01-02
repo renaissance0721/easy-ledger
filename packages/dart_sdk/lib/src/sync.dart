@@ -716,7 +716,7 @@ extension _SyncEngine on _Store {
     db.execute('DELETE FROM sync_outbox');
     db.execute('DELETE FROM sync_conflicts');
     db.execute(
-      "DELETE FROM sync_state WHERE key NOT LIKE 'proxy_%' AND key NOT IN ('display_timezone','dashboard_wallet_ids')",
+      "DELETE FROM sync_state WHERE key NOT LIKE 'proxy_%' AND key NOT IN ('display_timezone','dashboard_wallet_ids','active_ledger_id')",
     );
     return syncStatus();
   }
@@ -823,6 +823,36 @@ extension _SyncEngine on _Store {
     return networkDashboardWalletsGet();
   }
 
+  Json networkActiveLedgerGet() {
+    final raw = _syncGet('active_ledger_id', '').trim();
+    if (raw.isEmpty) {
+      return {'hasSaved': false, 'ledgerId': null};
+    }
+    return {'hasSaved': true, 'ledgerId': raw};
+  }
+
+  Json networkActiveLedgerSave(Json p) {
+    final raw = p['ledgerId'];
+    final String value;
+    if (raw == null) {
+      value = 'all';
+    } else if (raw is String) {
+      final trimmed = raw.trim();
+      value = trimmed.isEmpty ? 'all' : trimmed;
+    } else {
+      _invalid('ledgerId', '账本 ID 格式无效');
+    }
+    db.execute('BEGIN IMMEDIATE');
+    try {
+      _syncSet('active_ledger_id', value);
+      db.execute('COMMIT');
+    } catch (_) {
+      db.execute('ROLLBACK');
+      rethrow;
+    }
+    return networkActiveLedgerGet();
+  }
+
   Json networkCall(String method, Json p) {
     if (method == 'network.proxyGet') return networkProxyGet();
     if (method == 'network.proxySave') return networkProxySave(p);
@@ -833,6 +863,12 @@ extension _SyncEngine on _Store {
     }
     if (method == 'network.dashboardWalletsSave') {
       return networkDashboardWalletsSave(p);
+    }
+    if (method == 'network.activeLedgerGet') {
+      return networkActiveLedgerGet();
+    }
+    if (method == 'network.activeLedgerSave') {
+      return networkActiveLedgerSave(p);
     }
     _fail('UNKNOWN_METHOD', '未知网络设置操作：$method');
   }

@@ -79,7 +79,7 @@ void main() {
     'DB v5 upgrades once with pre-v6 backup and backfills transaction_ledgers',
     () async {
       final path = file('legacy-v5.sqlite');
-      final first = await EasyLedger.open(path: path);
+      final first = await EasyLedger.open(path: path, today: '2026-12-19');
       final w = await first.call(
         'wallets.save',
         writeArgs({
@@ -108,7 +108,7 @@ void main() {
       raw.execute('DROP TABLE transaction_ledgers; PRAGMA user_version=5;');
       raw.close();
 
-      final upgraded = await EasyLedger.open(path: path);
+      final upgraded = await EasyLedger.open(path: path, today: '2026-12-19');
       expect((await upgraded.call('reports.summary'))['expense'], '46.00');
       expect(
         (await upgraded.call('transactions.detail', {

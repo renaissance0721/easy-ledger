@@ -161,20 +161,20 @@ void main() {
     await tester.tap(find.text('明细'));
     await _settle(tester);
     expect(find.byKey(const Key('mobile_quick_add_btn')), findsOneWidget);
-    expect(find.textContaining('共匹配 1 笔'), findsOneWidget);
+    expect(find.textContaining('共匹配 1 笔'), findsNothing);
+    expect(find.byKey(const Key('tx_filter_toggle_chip')), findsOneWidget);
 
     // Enter batch mode
     await tester.tap(find.byKey(const Key('tx_batch_enter_btn')));
     await _settle(tester);
 
     // Contextual AppBar shows count & select-page; bottom main nav is hidden;
-    // summary strip is collapsed while filter strip stays visible.
+    // unified filter toggle stays visible.
     expect(find.text('已选 0 笔'), findsOneWidget);
     expect(find.text('全选本页'), findsOneWidget);
     expect(find.byKey(const Key('mobile_quick_add_btn')), findsNothing);
     expect(find.textContaining('共匹配 1 笔'), findsNothing);
-    expect(find.text('全部类型'), findsOneWidget);
-    expect(find.text('全部钱包'), findsOneWidget);
+    expect(find.byKey(const Key('tx_filter_toggle_chip')), findsOneWidget);
 
     // All 5 batch actions including 删除 are rendered without clipping
     expect(find.byKey(const Key('tx_batch_action_bar')), findsOneWidget);

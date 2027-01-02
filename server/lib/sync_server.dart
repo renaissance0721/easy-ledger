@@ -183,7 +183,7 @@ class EasyLedgerSyncServer {
         _sendJson(req, 200, {
           'ok': true,
           'service': 'easy-ledger-sync',
-          'version': '0.4.18',
+          'version': '0.4.19',
           'dbVersion': 8,
           'baselineEpoch': _baselineEpoch,
           'latestSeq': _latestSeq,
